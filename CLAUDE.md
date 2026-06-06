@@ -44,7 +44,7 @@ superseded choices or "removed X" notes here.
 | 10 | **Crate wiring: git dependency + dev-workspace `[patch]`.** Each crate's committed manifest depends on `synth-core` via a *git* dependency (so a standalone clone builds with zero setup); the dev repo's workspace `[patch]`es that git source to the local submodule path. | Accepted | Clone-and-go onboarding. Rejected committed `path` deps (break standalone clones) and `version`+`path` (needs crates.io publish). See "Repositories" below. |
 | 11 | **License: `MIT OR Apache-2.0`** (dual) for all repos. | Accepted | Permissive — allows commercial/proprietary use anywhere. Rust-ecosystem standard; downstream picks either (Apache patent grant or MIT GPLv2-compat). Each repo ships `LICENSE-MIT` + `LICENSE-APACHE`; crates set `license = "MIT OR Apache-2.0"`. |
 | 12 | **Two front-ends; `synth-cli` serves headless hosts.** `synth-cli` runs on any host and has a server/daemon mode that listens on the LAN and runs pushed pipelines; `synth-ui` runs on hosts with a display + input. | Accepted | A headless host is just a host running `synth-cli`; no dedicated headless binary to build or maintain. |
-| 13 | **Signal observation is an out-of-band engine tap, not a graph module.** Visualization (scopes/meters/spectra) lives only in the UI; it observes any output port via a non-invasive, read-only, real-time-safe tap that is never serialized into the patch. | Accepted | Keeps patches portable to headless (decision #12) and observation non-invasive. See `docs/architecture/05-signal-observation.md`. |
+| 13 | **Signal observation is an out-of-band engine tap, not a graph module.** Visualization (scopes/meters/spectra) lives only in the UI; it observes any output port via a non-invasive, read-only, real-time-safe tap that is never serialized into the patch. | Accepted | Keeps patches portable to headless (decision #12) and observation non-invasive. See `docs/architecture/06-signal-observation.md`. |
 
 ## Repositories
 
@@ -65,11 +65,12 @@ synth/                       <- dev repo (this one)
   Cargo.lock                 committed: locks the dev environment for reproducible onboarding
   CLAUDE.md
   docs/architecture/         Design notes (.md) with Mermaid diagrams embedded inline
-    01-system-overview.md    Building blocks composed across networked hosts + devices
-    02-library-components.md Internal components of the core library
-    03-signal-and-ports.md   Port/signal-kind model (decision #3, #4)
-    04-processing-model.md   The deferred block-vs-sample decision (decision #5)
-    05-signal-observation.md UI signal taps, not graph modules (decision #13)
+    01-system-overview.md     Building blocks composed across networked hosts + devices
+    02-repo-structure.md      Multi-repo layout, submodules, crate wiring, onboarding
+    03-library-components.md  Internal components of the core library
+    04-signal-and-ports.md    Port/signal-kind model (decision #3, #4)
+    05-processing-model.md    The deferred block-vs-sample decision (decision #5)
+    06-signal-observation.md  UI signal taps, not graph modules (decision #13)
   synth-core/  (submodule)   placeholder lib crate
   synth-cli/   (submodule)   placeholder bin crate (git dep on synth-core)
   synth-ui/    (submodule)   placeholder bin crate (git dep on synth-core)

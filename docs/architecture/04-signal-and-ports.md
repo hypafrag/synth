@@ -15,12 +15,12 @@ conversions are ordinary modules (e.g. an `Event → Control` envelope follower)
 | `Event` | Discrete, timestamped messages: MIDI, HID input. | Variable-rate queue of timestamped messages. |
 
 > The concrete in-memory representation of each kind depends on the deferred processing
-> model (see `04-processing-model.md`). The *kind taxonomy* above is stable regardless of
+> model (see `05-processing-model.md`). The *kind taxonomy* above is stable regardless of
 > that choice.
 >
 > Signal inspection (scopes/meters/spectra) is a UI-only concern that observes ports
 > out-of-band, deliberately outside the graph and the signal-kind model. See
-> `05-signal-observation.md`.
+> `06-signal-observation.md`.
 
 ## Ports
 
@@ -40,11 +40,11 @@ introspect a module without instantiating it.
    semantics unambiguous — there is no hidden summing.
 5. **Cycles are allowed.** The Engine inserts a unit delay on a feedback edge so a cyclic
    graph is still computable (mechanism is part of the deferred Engine design; see
-   `04-processing-model.md`).
+   `05-processing-model.md`).
 
 ## Open sub-questions
 
 - Do `Control` ports carry a sample rate, or are they resampled at the Engine boundary?
-  (Tied to the processing model; see `04-processing-model.md`.)
+  (Tied to the processing model; see `05-processing-model.md`.)
 - Multi-channel audio (stereo, N-channel): one `Audio` port carrying N channels, or N
   mono ports? Leaning toward a channel count on the `Audio` kind. **Unresolved.**

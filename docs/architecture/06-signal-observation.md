@@ -32,12 +32,12 @@ The Engine exposes a tap on any output port with these properties:
 2. **Runtime-only.** Taps are UI state, never serialized. The same patch runs identically
    on headless with zero taps.
 3. **Any output port is observable.** Since each input port has exactly one incoming edge
-   (see `03-signal-and-ports.md`), tapping output ports covers every signal in the graph.
+   (see `04-signal-and-ports.md`), tapping output ports covers every signal in the graph.
 4. **Thread-safe, real-time-safe handoff.** On a real-time engine the tap copies samples
    off the audio thread via a lock-free SPSC ring buffer; the audio thread never blocks,
    allocates, or locks for a tap. A slow UI reader drops/overwrites old samples rather than
    stalling audio. (Exact buffer shape ties into the processing model; see
-   `04-processing-model.md`.)
+   `05-processing-model.md`.)
 5. **Kind-aware views.** The UI picks a visualization from the port's `SignalKind`:
    `Audio` → scope / spectrum, `Control` → value/meter over time, `Event` → event log.
 
