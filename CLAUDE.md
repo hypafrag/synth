@@ -36,12 +36,12 @@ by editing history.
 ## Repository layout (planned)
 
 ```
-docs/architecture/        PlantUML diagrams (.puml) + design notes (.md)
-  system-overview.puml    Containers, external actors, hardware, network
-  library-components.puml  Internal components of the core library
-  processing-model.md     The deferred block-vs-sample decision (decision #5)
-  signal-and-ports.md     Port/signal-kind model (decision #3, #4)
-crates/                   Rust workspace (created once architecture stabilizes)
+docs/architecture/         Design notes (.md) with Mermaid diagrams embedded inline
+  01-system-overview.md    Containers, external actors, hardware, network
+  02-library-components.md Internal components of the core library
+  03-signal-and-ports.md   Port/signal-kind model (decision #3, #4)
+  04-processing-model.md   The deferred block-vs-sample decision (decision #5)
+crates/                    Rust workspace (created once architecture stabilizes)
   synth-core/             The library (decision #1)
   synth-cli/              CLI front-end
   synth-ui/               Visual authoring tool
@@ -51,10 +51,12 @@ crates/                   Rust workspace (created once architecture stabilizes)
 
 ## Working agreements
 
-- **Architecture before code.** High-level design lives in `docs/architecture/` as PlantUML.
+- **Architecture before code.** High-level design lives in `docs/architecture/` as Markdown
+  with **Mermaid** diagrams embedded inline (GitHub renders them; no build step).
 - **Docs and code stay consistent.** A change to one is incomplete without the other.
 - **Every feature ships with tests.** No new behavior without coverage.
-- Render diagrams with: `plantuml docs/architecture/*.puml` (outputs PNG next to each source).
+- Optional local preview of a diagram: `mmdc -i docs/architecture/<file>.md -o /tmp/out.md`
+  (requires a headless Chrome; not needed for GitHub rendering).
 
 ## Glossary
 

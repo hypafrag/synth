@@ -1,8 +1,4 @@
-# Rendered PlantUML artifacts (regenerate with: plantuml docs/architecture/*.puml)
-*.png
-*.svg
-*.eps
-*.pdf
+# Diagrams are Mermaid embedded directly in Markdown (rendered by GitHub) — no build artifacts.
 
 # Rust
 /target/

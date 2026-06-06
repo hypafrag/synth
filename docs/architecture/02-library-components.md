@@ -1,0 +1,52 @@
+# synth-core — Internal Components
+
+Internal components of the core library and how the front-ends use them.
+See `CLAUDE.md` for decisions.
+
+```mermaid
+flowchart TB
+  frontends[Front-ends:<br/>synth-cli / synth-ui]
+
+  subgraph core[synth-core]
+    model[Pipeline Model]
+    signal[Signal &amp; Ports]
+    modules[Module System + Registry]
+    engine[Engine]
+    io[I/O Backends]
+    persist[Persistence]
+    net[Networking]
+  end
+
+  modules -->|ports declare kinds| signal
+  model -->|ports/edges typed by| signal
+  model -->|nodes reference type-ids| modules
+  engine -->|reads| model
+  engine -->|instantiates &amp; runs| modules
+  engine -->|pulls input / pushes output| io
+  persist -->|de/serializes| model
+  net -->|sends/receives serialized pipelines| persist
+  net -. future: injects live input .-> engine
+
+  frontends -. build / edit .-> model
+  frontends -. load / save .-> persist
+  frontends -. run / stop .-> engine
+  frontends -. discover / push .-> net
+  frontends -. enumerate items .-> modules
+```
+
+## Component responsibilities
+
+- **Pipeline Model** — pure, serializable data: nodes (module instances + params), typed
+  ports, edges. "The patch."
+- **Signal & Ports** — `SignalKind` (`Audio | Control | Event | Video`-reserved), port
+  descriptors, buffers. Edge legality = matching kinds. See `03-signal-and-ports.md`.
+- **Module System + Registry** — the `Module` trait + port metadata, and a registry
+  mapping type-id → factory. Built-ins: oscillators, filters, audio I/O, MIDI/HID, mixer,
+  visualizers.
+- **Engine** — compiles a Pipeline into a runnable form; scheduling and feedback unit-delay.
+  Processing strategy is **deferred** (decision #5, see `04-processing-model.md`).
+- **I/O Backends** — traits over audio in/out, MIDI, HID, display. Concrete impls
+  (cpal/midir/…) are swappable; offline/headless use no-hardware impls.
+- **Persistence** — serde load/save of the Pipeline Model. Same format reused as the
+  network payload.
+- **Networking** — LAN discovery + transport. v1: receive/push pipeline. Later: live input.
