@@ -13,10 +13,13 @@ conversions are ordinary modules (e.g. an `Event → Control` envelope follower)
 | `Audio` | Audio-rate signal, the main sound path. | Continuous float stream. |
 | `Control` | Modulation / CV. Gates and triggers are conventions on top of this. | Continuous float stream (possibly lower rate). |
 | `Event` | Discrete, timestamped messages: MIDI, HID input. | Variable-rate queue of timestamped messages. |
-| `Video` | **Reserved.** Visualizer / display frames. | Frame buffers. Declared now, implemented later. |
 
 > The concrete in-memory representation of each kind depends on the deferred processing
 > model (decision #5). The *kind taxonomy* above is stable regardless of that choice.
+>
+> Signal inspection (scopes/meters/spectra) is a UI-only concern that observes ports
+> out-of-band, deliberately outside the graph and the signal-kind model. See
+> `05-signal-observation.md` (decision #13).
 
 ## Ports
 

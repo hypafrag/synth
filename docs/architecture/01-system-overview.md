@@ -8,48 +8,49 @@ flowchart LR
   performer([Performer])
 
   subgraph WS[Authoring workstation]
-    ui[UI Authoring Tool<br/>synth-ui]
-    uicore[(Core Library<br/>synth-core)]
-    ui -. embeds .-> uicore
+    ui["synth-ui<br/>visual authoring"]
+    uicore[("synth-core")]
   end
 
-  subgraph TERM[Terminal / scripts]
-    cli[CLI App<br/>synth-cli]
-    clicore[(Core Library<br/>synth-core)]
-    cli -. embeds .-> clicore
+  subgraph LOCAL[Terminal]
+    cli["synth-cli<br/>interactive"]
+    clicore[("synth-core")]
   end
 
-  subgraph REMOTE[Remote headless host]
-    headless[Headless Runtime]
-    remotecore[(Core Library<br/>synth-core)]
-    headless -. embeds .-> remotecore
+  lan{{"Local network (LAN)"}}
+
+  subgraph REMOTE[Remote host]
+    server["synth-cli<br/>headless / server mode"]
+    remotecore[("synth-core")]
+    subgraph HW[Host hardware]
+      spk["Audio out"]
+      mic["Audio in"]
+      midi["MIDI / HID"]
+    end
   end
 
-  lan{{Local network &#40;LAN&#41;}}
+  ui -. embeds .-> uicore
+  cli -. embeds .-> clicore
+  server -. embeds .-> remotecore
 
-  subgraph HW[Hardware]
-    spk[Audio out<br/>speakers]
-    mic[Audio in<br/>mic / line]
-    midi[MIDI / HID<br/>devices]
-    disp[Display<br/>visualizers]
-  end
+  author -->|"compose pipeline<br/>drag & drop, wire ports"| ui
+  performer -->|"play / control"| midi
 
-  author -->|compose pipeline<br/>drag &amp; drop, wire ports| ui
-  performer -->|play / control| midi
-
-  ui -->|discover instances<br/>push pipeline &#40;ip:port&#41;| lan
-  cli -->|discover / push| lan
-  lan -->|receive pipeline<br/>&#40;future: live input&#41;| headless
-
-  uicore --> spk
-  uicore --> disp
-  mic --> uicore
-  midi --> uicore
+  ui -->|"discover instances<br/>push pipeline (ip:port)"| lan
+  cli -->|"discover / push"| lan
+  lan -->|"receive & run pipeline<br/>(future: live input)"| server
 
   remotecore --> spk
   mic --> remotecore
   midi --> remotecore
 ```
 
-**Networking scope:** v1 is discovery + pushing a pipeline from the UI to a headless
-instance. Later: streaming live user input (MIDI/HID) to a remote instance.
+**The headless instance is `synth-cli`**, not a separate program — the same binary runs
+either interactively or in a headless server/daemon mode that listens on the LAN, receives
+a pushed pipeline, and runs it on its host's hardware (decision #12). Any instance
+(`synth-ui` or `synth-cli`, local or remote) embeds `synth-core` and can run pipelines on
+its own local hardware; the diagram shows hardware on the remote host only to keep the push
+flow legible.
+
+**Networking scope:** v1 is discovery + pushing a pipeline to a headless `synth-cli`.
+Later: streaming live user input (MIDI/HID) to a remote instance.

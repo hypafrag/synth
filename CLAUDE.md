@@ -6,12 +6,16 @@
 ## Vision
 
 A modular synthesizer platform built around **pipelines**: directed graphs of items
-(tone generators, filters, audio I/O devices, HID/MIDI devices, visualizers, …) whose
-typed inputs and outputs are wired together. Three deliverables:
+(tone generators, filters, audio I/O devices, HID/MIDI devices, …) whose typed inputs and
+outputs are wired together. Three deliverables:
 
 1. **Core library** — build, load, save, and run pipelines. Embeddable in UI or headless apps.
-2. **CLI app** — exposes library functionality from the terminal.
+2. **CLI app** — exposes library functionality from the terminal, and doubles as the
+   **headless instance**: a server/daemon mode that listens on the LAN and runs pushed
+   pipelines. There is no separate headless program (decision #12).
 3. **UI authoring tool** — visual drag-and-drop composition: place items, connect ports.
+   Also provides debug **signal observation**: inspect the live signal at any port via the
+   engine's out-of-band tap (decision #13). Visualization is UI-only — never a graph module.
 
 Plus **LAN features**: instances are discoverable on the local network and connectable by
 `ip:port`. First use case is pushing a pipeline from the UI app to a remote headless
@@ -19,14 +23,15 @@ instance; later, streaming live user input to a remote instance.
 
 ## Decisions (ADR-lite)
 
-Each decision: status, the choice, and the reasoning. Reverse by adding a new entry, not
-by editing history.
+Each entry states a current design decision, its status, and the reasoning. Edit entries in
+place to reflect the current design; git history records how they changed. Do not keep
+superseded choices or "removed X" notes here.
 
 | # | Decision | Status | Notes |
 |---|----------|--------|-------|
 | 1 | **Library-first.** Core is a reusable crate; CLI and UI are thin front-ends. | Accepted | Maximizes reuse and testability. |
 | 2 | **Pipeline is a general directed graph with feedback.** Multiple input ports per node (fan-in) and cycles (feedback) are both allowed. | Accepted | Needed for mixers, delay/FM feedback. Feedback edges require a unit delay (see Engine, TBD). |
-| 3 | **Typed ports.** Signal kinds: `Audio`, `Control`, `Event`, `Video` (reserved). Edges only connect matching kinds; conversions are explicit modules. | Accepted | Type-safe, UI can color-code, no implicit coercion. |
+| 3 | **Typed ports.** Signal kinds: `Audio`, `Control`, `Event`. Edges only connect matching kinds; conversions are explicit modules. | Accepted | Type-safe, UI can color-code, no implicit coercion. |
 | 4 | **One edge per input port; fan-in via explicit `Mixer`.** A node may have many input ports, but each input port accepts a single edge. | Accepted | Removes "stacked cables sum" ambiguity. |
 | 5 | **Processing granularity (block vs sample-by-sample) is deferred.** Isolated behind the `Engine` boundary; only `Module::process` depends on it. | Open | Two candidate trait shapes documented in `docs/architecture/processing-model.md`. |
 | 6 | **Serialization format for patches** (serde target: JSON vs RON vs binary). | Open | Same format is reused as the network push payload. |
@@ -35,6 +40,8 @@ by editing history.
 | 9 | **Multi-repo with a dev superrepo.** The `synth` repo (the *dev repo*) holds docs + a development workspace; `synth-core`, `synth-cli`, `synth-ui` are separate git repositories included here as git submodules. | Accepted | Independent versioning/release per component. All on `master` with GitHub remotes. |
 | 10 | **Crate wiring: git dependency + dev-workspace `[patch]`.** Each crate's committed manifest depends on `synth-core` via a *git* dependency (so a standalone clone builds with zero setup); the dev repo's workspace `[patch]`es that git source to the local submodule path. | Accepted | Clone-and-go onboarding. Rejected committed `path` deps (break standalone clones) and `version`+`path` (needs crates.io publish). See "Repositories" below. |
 | 11 | **License: `MIT OR Apache-2.0`** (dual) for all repos. | Accepted | Permissive — allows commercial/proprietary use anywhere. Rust-ecosystem standard; downstream picks either (Apache patent grant or MIT GPLv2-compat). Each repo ships `LICENSE-MIT` + `LICENSE-APACHE`; crates set `license = "MIT OR Apache-2.0"`. |
+| 12 | **The headless instance is `synth-cli` in server mode**, not a separate binary. | Accepted | The CLI runs either interactively or as a headless daemon that listens on the LAN and runs pushed pipelines. Avoids a redundant 4th binary; the network push target is just `synth-cli`. |
+| 13 | **Signal observation is an out-of-band engine tap, not a graph module.** Visualization (scopes/meters/spectra) lives only in the UI; it observes any output port via a non-invasive, read-only, real-time-safe tap that is never serialized into the patch. | Accepted | Keeps patches portable to headless (decision #12) and observation non-invasive. See `docs/architecture/05-signal-observation.md`. |
 
 ## Repositories
 
@@ -59,6 +66,7 @@ synth/                       <- dev repo (this one)
     02-library-components.md Internal components of the core library
     03-signal-and-ports.md   Port/signal-kind model (decision #3, #4)
     04-processing-model.md   The deferred block-vs-sample decision (decision #5)
+    05-signal-observation.md UI signal taps, not graph modules (decision #13)
   synth-core/  (submodule)   placeholder lib crate
   synth-cli/   (submodule)   placeholder bin crate (git dep on synth-core)
   synth-ui/    (submodule)   placeholder bin crate (git dep on synth-core)
@@ -89,6 +97,14 @@ cargo build        # builds all three crates against local sources
 - **Architecture before code.** High-level design lives in `docs/architecture/` as Markdown
   with **Mermaid** diagrams embedded inline (GitHub renders them; no build step).
 - **Docs and code stay consistent.** A change to one is incomplete without the other.
+- **Docs present the current design, not its history.** Every doc must read as a clean
+  description of the system as it is now — as if it were designed correctly the first time.
+  Do not narrate iterations or corrections, and do not reference prior/removed/rejected
+  states ("previously X", "X was removed", "the old approach", "now changed to"). When you
+  revise a doc, rewrite the affected parts so only the refined design remains. Git history
+  is the record of how the design evolved. Genuine design rationale — *why* the chosen
+  approach beats real alternatives a reader would consider — is welcome, but state it as
+  current rationale, not as a changelog of our process.
 - **Every feature ships with tests.** No new behavior without coverage.
 - Optional local preview of a diagram: `mmdc -i docs/architecture/<file>.md -o /tmp/out.md`
   (requires a headless Chrome; not needed for GitHub rendering).
@@ -96,8 +112,10 @@ cargo build        # builds all three crates against local sources
 ## Glossary
 
 - **Pipeline / Patch** — the user-authored graph of items and connections (serializable data).
-- **Item / Module** — a node in the pipeline (oscillator, filter, device, visualizer, …).
+- **Item / Module** — a node in the pipeline (oscillator, filter, device, mixer, …).
 - **Port** — a typed input or output on a module.
 - **Edge / Connection** — a wire from one output port to one input port (same signal kind).
 - **Engine** — compiles a pipeline into an executable form and runs it (processing strategy TBD).
 - **Registry** — maps module type ids to factories so pipelines can be reconstructed by name.
+- **Tap / Probe** — runtime-only, read-only access to a port's live signal for UI debug
+  observation; not a graph module and never serialized (decision #13).

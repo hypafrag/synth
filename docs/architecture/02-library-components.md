@@ -9,7 +9,7 @@ flowchart TB
 
   subgraph core[synth-core]
     model[Pipeline Model]
-    signal[Signal &amp; Ports]
+    signal["Signal & Ports"]
     modules[Module System + Registry]
     engine[Engine]
     io[I/O Backends]
@@ -21,7 +21,7 @@ flowchart TB
   model -->|ports/edges typed by| signal
   model -->|nodes reference type-ids| modules
   engine -->|reads| model
-  engine -->|instantiates &amp; runs| modules
+  engine -->|"instantiates & runs"| modules
   engine -->|pulls input / pushes output| io
   persist -->|de/serializes| model
   net -->|sends/receives serialized pipelines| persist
@@ -30,6 +30,7 @@ flowchart TB
   frontends -. build / edit .-> model
   frontends -. load / save .-> persist
   frontends -. run / stop .-> engine
+  frontends -. observe signals .-> engine
   frontends -. discover / push .-> net
   frontends -. enumerate items .-> modules
 ```
@@ -38,15 +39,19 @@ flowchart TB
 
 - **Pipeline Model** — pure, serializable data: nodes (module instances + params), typed
   ports, edges. "The patch."
-- **Signal & Ports** — `SignalKind` (`Audio | Control | Event | Video`-reserved), port
-  descriptors, buffers. Edge legality = matching kinds. See `03-signal-and-ports.md`.
+- **Signal & Ports** — `SignalKind` (`Audio | Control | Event`), port descriptors,
+  buffers. Edge legality = matching kinds. See `03-signal-and-ports.md`.
 - **Module System + Registry** — the `Module` trait + port metadata, and a registry
-  mapping type-id → factory. Built-ins: oscillators, filters, audio I/O, MIDI/HID, mixer,
-  visualizers.
+  mapping type-id → factory. Built-ins: oscillators, filters, audio I/O, MIDI/HID, mixer.
 - **Engine** — compiles a Pipeline into a runnable form; scheduling and feedback unit-delay.
-  Processing strategy is **deferred** (decision #5, see `04-processing-model.md`).
-- **I/O Backends** — traits over audio in/out, MIDI, HID, display. Concrete impls
-  (cpal/midir/…) are swappable; offline/headless use no-hardware impls.
+  Also exposes **signal taps** (decision #13). Processing strategy is **deferred**
+  (decision #5, see `04-processing-model.md`).
+- **I/O Backends** — traits over audio in/out, MIDI, HID. Concrete impls (cpal/midir/…)
+  are swappable; offline/headless use no-hardware impls.
 - **Persistence** — serde load/save of the Pipeline Model. Same format reused as the
   network payload.
 - **Networking** — LAN discovery + transport. v1: receive/push pipeline. Later: live input.
+- **Signal observation (tap)** — the Engine can expose any output port's live signal to an
+  observer via a non-invasive, lock-free read-only tap. **Not a graph module and not
+  serialized** into the patch; it exists only at runtime and is consumed by the UI for
+  debug scopes/meters/spectra. See `05-signal-observation.md` and decision #13.
