@@ -1,0 +1,10 @@
+# Rendered PlantUML artifacts (regenerate with: plantuml docs/architecture/*.puml)
+*.png
+*.svg
+*.eps
+*.pdf
+
+# Rust
+/target/
+**/*.rs.bk
+# Note: Cargo.lock IS committed once crates exist — this workspace ships binaries (CLI/UI).

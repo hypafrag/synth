@@ -1,0 +1,58 @@
+@startuml system-overview
+title synth — System Overview (containers, actors, hardware, network)
+
+skinparam componentStyle rectangle
+skinparam shadowing false
+left to right direction
+
+actor "Author" as author
+actor "Performer" as performer
+
+package "Authoring workstation" {
+  [UI Authoring Tool\n(synth-ui)] as ui
+  [Core Library\n(synth-core)] as ui_core
+  ui ..> ui_core : embeds
+}
+
+package "Terminal / scripts" {
+  [CLI App\n(synth-cli)] as cli
+  [Core Library\n(synth-core)] as cli_core
+  cli ..> cli_core : embeds
+}
+
+package "Remote headless host" {
+  [Headless Runtime] as headless
+  [Core Library\n(synth-core)] as remote_core
+  headless ..> remote_core : embeds
+}
+
+cloud "Local network (LAN)" as lan
+
+node "Hardware" {
+  [Audio out\n(speakers)] as spk
+  [Audio in\n(mic/line)] as mic
+  [MIDI / HID\ndevices] as midi
+  [Display\n(visualizers)] as disp
+}
+
+author --> ui : compose pipeline\n(drag & drop, wire ports)
+performer --> midi : play / control
+
+ui --> lan : discover instances\npush pipeline (ip:port)
+cli --> lan : discover / push
+lan --> headless : receive pipeline\n(future: live input)
+
+ui_core --> spk
+ui_core --> disp
+mic --> ui_core
+midi --> ui_core
+
+remote_core --> spk
+mic --> remote_core
+midi --> remote_core
+
+note bottom of lan
+  v1: discovery + push pipeline UI -> headless.
+  Later: stream live user input to a remote instance.
+end note
+@enduml
