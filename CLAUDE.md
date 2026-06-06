@@ -34,6 +34,7 @@ by editing history.
 | 8 | **LAN discovery + transport mechanism** (mDNS? custom UDP beacon? TCP vs QUIC for push). | Open | Discovery + push first; live-input streaming later. |
 | 9 | **Multi-repo with a dev superrepo.** The `synth` repo (the *dev repo*) holds docs + a development workspace; `synth-core`, `synth-cli`, `synth-ui` are separate git repositories included here as git submodules. | Accepted | Independent versioning/release per component. All on `master` with GitHub remotes. |
 | 10 | **Crate wiring: git dependency + dev-workspace `[patch]`.** Each crate's committed manifest depends on `synth-core` via a *git* dependency (so a standalone clone builds with zero setup); the dev repo's workspace `[patch]`es that git source to the local submodule path. | Accepted | Clone-and-go onboarding. Rejected committed `path` deps (break standalone clones) and `version`+`path` (needs crates.io publish). See "Repositories" below. |
+| 11 | **License: `MIT OR Apache-2.0`** (dual) for all repos. | Accepted | Permissive — allows commercial/proprietary use anywhere. Rust-ecosystem standard; downstream picks either (Apache patent grant or MIT GPLv2-compat). Each repo ships `LICENSE-MIT` + `LICENSE-APACHE`; crates set `license = "MIT OR Apache-2.0"`. |
 
 ## Repositories
 
