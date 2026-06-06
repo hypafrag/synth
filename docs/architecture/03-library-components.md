@@ -42,9 +42,11 @@ flowchart TB
   legality = matching kinds. See `04-signal-and-ports.md`.
 - **Module System + Registry** — the `Module` trait + port metadata, and a registry
   mapping type-id → factory. Built-ins: oscillators, filters, audio I/O, MIDI/HID, mixer.
-- **Engine** — compiles a Pipeline into a runnable form; scheduling and feedback unit-delay.
-  Also exposes **signal taps** (see `06-signal-observation.md`). Processing strategy is
-  **deferred** (see `05-processing-model.md`).
+- **Engine** — compiles a Pipeline into a runnable form; drives one tick per output buffer,
+  evaluates in dependency order, applies feedback unit-delay, and drains timestamped input
+  events (see `07-execution-and-events.md`). Runs polyphonic voice groups (see
+  `08-polyphony.md`) and exposes **signal taps** (see `06-signal-observation.md`).
+  Processing strategy is **deferred** (see `05-processing-model.md`).
 - **I/O Backends** — traits over audio in/out, MIDI, HID. Concrete impls (cpal/midir/…)
   are swappable; offline/headless use no-hardware impls.
 - **Persistence** — serde load/save of the Pipeline Model. Same format reused as the

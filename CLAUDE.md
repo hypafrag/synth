@@ -29,6 +29,8 @@ All design lives in `docs/architecture/` (Markdown with inline Mermaid; GitHub r
 - `04-signal-and-ports.md` — signal kinds, ports, connection rules
 - `05-processing-model.md` — the deferred block-vs-sample processing decision
 - `06-signal-observation.md` — UI signal taps (debug), not graph modules
+- `07-execution-and-events.md` — one clock (output-driven tick), async input draining
+- `08-polyphony.md` — voices via Poly group (structural replication)
 
 ## Open questions
 
