@@ -31,6 +31,7 @@ All design lives in `docs/architecture/` (Markdown with inline Mermaid; GitHub r
 - `06-signal-observation.md` — UI signal taps (debug), not graph modules
 - `07-execution-and-events.md` — one clock (output-driven tick), async input draining
 - `08-polyphony.md` — voices via Poly group (structural replication)
+- `09-module-contract.md` — Module trait, ports vs params, dynamic ports, lifecycle
 
 ## Engineering requirements
 

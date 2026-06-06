@@ -44,7 +44,8 @@ flowchart TB
   declares its ports as type metadata; a registry maps type-id → factory. Modules are
   **registered statically and compiled into the binary**, so adding or removing one is a
   source change and a rebuild. The trait can use idiomatic Rust freely (in-process, no FFI
-  boundary). Built-ins: oscillators, filters, audio I/O, MIDI/HID, mixer.
+  boundary). Built-ins: oscillators, filters, audio I/O, MIDI/HID, mixer. See
+  `09-module-contract.md`.
 - **Engine** — compiles a Pipeline into a runnable form; drives one tick per output buffer,
   evaluates in dependency order, applies feedback unit-delay, and drains timestamped input
   events (see `07-execution-and-events.md`). Runs polyphonic voice groups (see
