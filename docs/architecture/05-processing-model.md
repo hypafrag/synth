@@ -15,7 +15,8 @@ and behind the **Engine** boundary, everything else is free to stabilize first.
 
 - The exact `Module::process` signature and the buffer types for each signal kind.
 - How feedback edges get their unit delay (one sample vs one block of latency).
-- Control-rate handling (per-sample smoothing vs per-block updates).
+- Whether modulation needs smoothing across a block (only relevant if block-based; all
+  `Sample` signals run at the engine sample rate, so there is no separate control rate).
 - Real-time-safety strategy on the audio thread (allocation/locking rules).
 
 ## Candidate shapes
@@ -23,11 +24,11 @@ and behind the **Engine** boundary, everything else is free to stabilize first.
 ### A. Block-based
 ```text
 fn process(&mut self, ctx: &ProcessCtx, inputs: &Ports, outputs: &mut Ports)
-// each Audio/Control buffer holds `ctx.frames` samples (e.g. 64–128)
+// each Sample buffer holds `ctx.frames` samples (e.g. 64–128)
 // Events are a timestamped slice covering the block
 // Feedback edge latency = 1 block
 ```
-Pros: throughput, cheap per-block control updates, cache-friendly.
+Pros: throughput, cache-friendly.
 Cons: coarser feedback latency; inner per-sample loops needed for tight feedback.
 
 ### B. Sample-by-sample

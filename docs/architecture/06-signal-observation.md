@@ -39,7 +39,7 @@ The Engine exposes a tap on any output port with these properties:
    stalling audio. (Exact buffer shape ties into the processing model; see
    `05-processing-model.md`.)
 5. **Kind-aware views.** The UI picks a visualization from the port's `SignalKind`:
-   `Audio` → scope / spectrum, `Control` → value/meter over time, `Event` → event log.
+   `Sample` → scope / meter / spectrum, `Event` → event log.
 
 ### Conceptual shape (illustrative, not final)
 

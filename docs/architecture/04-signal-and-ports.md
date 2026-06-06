@@ -6,13 +6,18 @@ The typed-port model: signal kinds, ports, and the rules for connecting them.
 
 A connection carries one **signal kind**. Ports declare their kind; an edge is legal only
 between an output and an input of the *same* kind. There is no implicit coercion —
-conversions are ordinary modules (e.g. an `Event → Control` envelope follower).
+conversions are ordinary modules (e.g. an `Event → Sample` gate/envelope generator).
 
 | Kind | Meaning | Shape (conceptual) |
 |------|---------|--------------------|
-| `Audio` | Audio-rate signal, the main sound path. | Continuous float stream. |
-| `Control` | Modulation / CV. Gates and triggers are conventions on top of this. | Continuous float stream (possibly lower rate). |
+| `Sample` | A continuous stream of float samples. Carries both audio and control/modulation — there is no audio-vs-control distinction. Gates and triggers are conventions on top of it. | Continuous float stream at the engine sample rate. |
 | `Event` | Discrete, timestamped messages: MIDI, HID input. | Variable-rate queue of timestamped messages. |
+
+Because audio and control share the `Sample` kind, **any output can drive any input**. A
+`SineGenerator`'s `frequency` and `amplitude` inputs are `Sample` inputs: feed them a
+`ConstantGenerator` for a steady tone, or another `SineGenerator` to modulate them (vibrato,
+tremolo). The patch decides a signal's role; the type system never separates "audio" from
+"control".
 
 > The concrete in-memory representation of each kind depends on the deferred processing
 > model (see `05-processing-model.md`). The *kind taxonomy* above is stable regardless of
@@ -25,7 +30,7 @@ conversions are ordinary modules (e.g. an `Event → Control` envelope follower)
 ## Ports
 
 A port has: a stable **name**, a **direction** (input | output), a **kind**, and optional
-metadata (display label, default value, range — for params exposed as control inputs).
+metadata (display label, default value, range — for parameters exposed as inputs).
 
 A module declares its ports as part of its type metadata so the UI and the registry can
 introspect a module without instantiating it.
@@ -35,16 +40,25 @@ introspect a module without instantiating it.
 1. **Kind match.** Output kind must equal input kind.
 2. **One edge per input port.** An input port accepts at most one incoming edge.
 3. **Fan-out is free.** An output port may feed many input ports.
-4. **Fan-in is explicit.** To combine multiple sources, route them into a `Mixer` (audio),
-   a summing/`Combine` module (control), or a `Merge` module (events). This keeps
-   semantics unambiguous — there is no hidden summing.
+4. **Fan-in is explicit.** To combine multiple sources, route `Sample` signals through a
+   `Mixer` (sum) and `Event` streams through a `Merge`. This keeps semantics unambiguous —
+   there is no hidden summing.
 5. **Cycles are allowed.** The Engine inserts a unit delay on a feedback edge so a cyclic
    graph is still computable (mechanism is part of the deferred Engine design; see
    `05-processing-model.md`).
 
-## Open sub-questions
+## Channels
 
-- Do `Control` ports carry a sample rate, or are they resampled at the Engine boundary?
-  (Tied to the processing model; see `05-processing-model.md`.)
-- Multi-channel audio (stereo, N-channel): one `Audio` port carrying N channels, or N
-  mono ports? Leaning toward a channel count on the `Audio` kind. **Unresolved.**
+A `Sample` port is mono — one channel. Multichannel output is wiring, not a property of the
+signal:
+
+- The audio output module exposes **one input slot per channel** (e.g. `left`, `right`).
+- To play one signal on several channels, **fan its output out** to multiple slots — fan-out
+  is free (rule 3 above), so no part of the graph is duplicated.
+- When channels should differ, they are simply distinct edges/paths — that difference is the
+  intent, not overhead.
+- A genuinely multichannel effect (true-stereo reverb, mid/side) is one module with several
+  mono ports (e.g. `in_l`, `in_r`, `out_l`, `out_r`).
+
+This keeps connection legality pure kind-match, and is consistent with `Sample` doubling as
+control (which is inherently mono).

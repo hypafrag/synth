@@ -43,8 +43,6 @@ it here.
   first; live-input/signal routing across hosts later.
 - **Processing granularity** (block vs sample-by-sample) is intentionally deferred — see
   `05-processing-model.md` for the candidate shapes.
-- **Multi-channel audio** — one `Audio` port carrying N channels vs N mono ports
-  (see `04-signal-and-ports.md`).
 
 ## Working agreements
 

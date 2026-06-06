@@ -38,8 +38,8 @@ flowchart TB
 
 - **Pipeline Model** — pure, serializable data: nodes (module instances + params), typed
   ports, edges. "The patch."
-- **Signal & Ports** — `SignalKind` (`Audio | Control | Event`), port descriptors,
-  buffers. Edge legality = matching kinds. See `04-signal-and-ports.md`.
+- **Signal & Ports** — `SignalKind` (`Sample | Event`), port descriptors, buffers. Edge
+  legality = matching kinds. See `04-signal-and-ports.md`.
 - **Module System + Registry** — the `Module` trait + port metadata, and a registry
   mapping type-id → factory. Built-ins: oscillators, filters, audio I/O, MIDI/HID, mixer.
 - **Engine** — compiles a Pipeline into a runnable form; scheduling and feedback unit-delay.
