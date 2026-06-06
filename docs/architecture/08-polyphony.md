@@ -27,7 +27,7 @@ connectivity — nothing in the file marks it.
 flowchart LR
   midi["MidiKeyboard<br/>(polyphonic source)"]
   subgraph voice["per-voice region — inferred, run once per active note"]
-    osc["SineOscillator"]
+    osc["SineGenerator"]
     vca["VCA"]
   end
   out["AudioOutput<br/>(sums voices)"]
@@ -43,8 +43,8 @@ reachable from a poly source before voices are summed.
 
 ## Example: MIDI keyboard → tones
 
-Wire `MidiKeyboard.pitch → SineOscillator.frequency`, `MidiKeyboard.gate → VCA.gain`,
-`SineOscillator → VCA → AudioOutput`. Holding three keys runs the `SineOscillator`+`VCA` path
+Wire `MidiKeyboard.pitch → SineGenerator.frequency`, `MidiKeyboard.gate → VCA.gain`,
+`SineGenerator → VCA → AudioOutput`. Holding three keys runs the `SineGenerator`+`VCA` path
 three times (one voice per note, each with its own phase), and the audio output sums them. A
 single held key runs it once — monophony is just the one-voice case, with no special handling.
 
@@ -115,7 +115,7 @@ sequenceDiagram
 
 ## Consistency with the rest of the design
 
-Modules remain polyphony-unaware (`09-module-contract.md`) — an oscillator is always one
+Modules remain polyphony-unaware (`09-module-contract.md`) — a generator is always one
 voice and never knows it is replicated. Signals remain mono (`04-signal-and-ports.md`); a
 "polyphonic signal" is simply the engine running mono signals once per voice, not a new signal
 kind or a channel count.

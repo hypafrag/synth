@@ -38,7 +38,7 @@ pub struct ParamDesc {
 }
 
 pub struct ModuleDesc {
-    pub type_id: &'static str,   // stable id for serialization, e.g. "sine_oscillator"
+    pub type_id: &'static str,   // stable id for serialization, e.g. "sine_generator"
     pub name:    &'static str,   // display name
     pub inputs:  Vec<PortDesc>,
     pub outputs: Vec<PortDesc>,
@@ -51,10 +51,10 @@ pub trait ModuleType {
 }
 
 pub trait Module: Send {
-    fn prepare(&mut self, cfg: &PrepareCfg);             // sample rate + max block; ALLOCATE here
-    fn reset(&mut self);                                  // clear phase / filter memory
+    fn prepare(&mut self, cfg: &PrepareCfg) {}           // sample rate + max block; ALLOCATE here. default no-op
+    fn reset(&mut self) {}                                // clear phase / filter memory. default no-op
     fn set_param(&mut self, id: ParamId, v: ParamValue); // value params only
-    fn process(&mut self, io: &mut ProcessIo) -> Tail;   // per-tick work + liveness (deferred; see 05-processing-model.md)
+    fn process(&mut self, ctx: &mut ProcessCtx) -> Tail; // per-tick work + liveness; ProcessCtx see 05-processing-model.md
 }
 ```
 
@@ -93,8 +93,8 @@ This single rule covers every variable-shape module — there is no separate mec
 ## Design guidance for module authors
 
 - **One module type per behavior, not mode switches.** Prefer many specific types over a
-  single module with a mode/choice param — e.g. separate `SineOscillator`, `SawOscillator`,
-  `SquareOscillator` rather than one `Oscillator` with a `waveform` param; separate
+  single module with a mode/choice param — e.g. separate `SineGenerator`, `SawGenerator`,
+  `SquareGenerator` rather than one `Generator` with a `waveform` param; separate
   `LowPassFilter`, `HighPassFilter`, … rather than a filter with a `type` param.
 - **Prefer modulatable `Sample` inputs over params.** If a value could plausibly be
   modulated, make it a `Sample` input with a default — e.g. filter slope is a `Sample`
@@ -105,10 +105,10 @@ This single rule covers every variable-shape module — there is no separate mec
 - **`prepare`** receives the sample rate and maximum block size; all allocation and buffer
   sizing happens here so that **`process` never allocates or locks** — required for the
   audio thread.
-- **`process`** is the per-tick work. Its exact signature (the `ProcessIo` shape, and whether
-  a tick is a block or a single sample) is deliberately deferred — see
-  `05-processing-model.md`. Modules are polyphony-unaware; the engine replicates them per
-  voice where polyphony applies (`08-polyphony.md`).
+- **`process`** is the per-tick work. It receives a `ProcessCtx` — a block of `frames`
+  samples plus the sample rate and (voice-local) time, with input/output buffers per port
+  (see `05-processing-model.md`). Modules are polyphony-unaware; the engine replicates them
+  per voice where polyphony applies (`08-polyphony.md`).
 - **Liveness.** Each tick `process` reports `Tail::Active` while the module still has output
   that must keep its voice alive (an envelope from note-on through the end of its release; a
   reverb until its tail decays), or `Tail::Done` otherwise — the default for stateless

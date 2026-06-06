@@ -37,7 +37,7 @@ nodes:
     type: const_generator
     params: { value: 0.5 }
   - id: osc1
-    type: sine_oscillator
+    type: sine_generator
   - id: out1
     type: audio_output
     params: { device: default, channels: 2 }
@@ -86,7 +86,7 @@ prefabs:
   - name: voice
     nodes:
       - id: osc
-        type: sine_oscillator
+        type: sine_generator
       - id: vca
         type: vca
     wires:

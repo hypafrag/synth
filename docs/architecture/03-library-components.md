@@ -44,13 +44,13 @@ flowchart TB
   declares its ports as type metadata; a registry maps type-id → factory. Modules are
   **registered statically and compiled into the binary**, so adding or removing one is a
   source change and a rebuild. The trait can use idiomatic Rust freely (in-process, no FFI
-  boundary). Built-ins: oscillators, filters, audio I/O, MIDI/HID, mixer. See
+  boundary). Built-ins: generators, filters, audio I/O, MIDI/HID, mixer. See
   `09-module-contract.md`.
 - **Engine** — compiles a Pipeline into a runnable form; drives one tick per output buffer,
   evaluates in dependency order, applies feedback unit-delay, and drains timestamped input
   events (see `07-execution-and-events.md`). replicates per-voice regions for polyphony (see
   `08-polyphony.md`) and exposes **signal taps** (see `06-signal-observation.md`).
-  Processing strategy is **deferred** (see `05-processing-model.md`).
+  Processes audio in blocks (see `05-processing-model.md`).
 - **I/O Backends** — traits over audio in/out, MIDI, HID. Concrete impls (cpal/midir/…)
   are swappable; offline/headless use no-hardware impls.
 - **Persistence** — serde load/save of the Pipeline Model. Same format reused as the

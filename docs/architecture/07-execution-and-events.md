@@ -56,15 +56,14 @@ So input is *captured continuously* but *consumed at tick boundaries*. A note ar
 mid-block takes effect partway through the block — sample-accurate, not snapped to the block
 edge. The only cost is up to one block of input latency (≈1–3 ms at 64–128 frames).
 
-The exact in-memory event representation and the `process` signature depend on the deferred
-processing model (see `05-processing-model.md`); the driver model and per-block draining
-above hold regardless of that choice.
+The in-memory representation of `Event` ports is still to be defined (see
+`05-processing-model.md`); the driver model and per-block draining above hold regardless.
 
 ## Producing one buffer
 
 ### Constant pure tone
 
-`ConstGenerator → SineOscillator.frequency`, `SineOscillator → AudioOutput`. The engine
+`ConstGenerator → SineGenerator.frequency`, `SineGenerator → AudioOutput`. The engine
 evaluates each node once in dependency order and caches its output for the tick.
 
 ```mermaid
@@ -72,7 +71,7 @@ sequenceDiagram
     participant Drv as Audio driver
     participant Eng as Engine
     participant Const as ConstGenerator
-    participant Osc as SineOscillator
+    participant Osc as SineGenerator
     participant Out as AudioOutput
 
     Drv->>Eng: fill buffer (N frames) — one tick
@@ -90,7 +89,7 @@ sequenceDiagram
 
 ### Keyboard input (polyphonic)
 
-`MidiKeyboard.pitch/gate → voice region (SineOscillator → VCA) → AudioOutput`. MIDI arrives
+`MidiKeyboard.pitch/gate → voice region (SineGenerator → VCA) → AudioOutput`. MIDI arrives
 asynchronously; the keyboard drains it per block, and the engine runs the voice region once
 per active note (`08-polyphony.md`), summing at the output.
 

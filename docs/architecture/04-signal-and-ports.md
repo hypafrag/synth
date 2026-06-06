@@ -19,9 +19,8 @@ Because audio and control share the `Sample` kind, **any output can drive any in
 tremolo). The patch decides a signal's role; the type system never separates "audio" from
 "control".
 
-> The concrete in-memory representation of each kind depends on the deferred processing
-> model (see `05-processing-model.md`). The *kind taxonomy* above is stable regardless of
-> that choice.
+> The concrete in-memory representation of each kind is described by the processing model
+> (see `05-processing-model.md`). The *kind taxonomy* above is independent of it.
 >
 > Signal inspection (scopes/meters/spectra) is a UI-only concern that observes ports
 > out-of-band, deliberately outside the graph and the signal-kind model. See
@@ -45,8 +44,7 @@ introspect a module without instantiating it.
    `Mixer` (sum) and `Event` streams through a `Merge`. This keeps semantics unambiguous —
    there is no hidden summing.
 5. **Cycles are allowed.** The Engine inserts a unit delay on a feedback wire so a cyclic
-   graph is still computable (mechanism is part of the deferred Engine design; see
-   `05-processing-model.md`).
+   graph is still computable (a one-block unit delay; see `05-processing-model.md`).
 
 ## Channels
 

@@ -1,55 +1,42 @@
-# Processing model (deferred)
+# Processing model
 
-We are **not** committing to a sample-by-sample vs block-based engine yet. This note
-records why the decision can wait and what it will affect, so the rest of the
-architecture can proceed.
+The engine processes audio in **blocks**: one tick computes `frames` samples for every node.
+A module's `process` receives a `ProcessCtx` and loops sample-by-sample internally where it
+needs to (e.g. per-sample frequency control, or feedback).
 
-## Why it can be deferred
+## The contract
 
-The pipeline model, signal-kind taxonomy, port typing, registry, serialization, and
-networking are all independent of how many samples the engine computes per step. The only
-contract that depends on the choice is `Module::process`. By keeping that trait minimal
-and behind the **Engine** boundary, everything else is free to stabilize first.
+```rust
+pub struct ProcessCtx<'a> {
+    pub frames: usize,           // samples in this block
+    pub sample_rate: f32,
+    pub time: f64,               // seconds at the block's first sample (voice-local)
+    pub inputs: &'a [&'a [f32]],          // by input-port index
+    pub outputs: &'a mut [&'a mut [f32]], // by output-port index
+}
 
-## What it will affect (when decided)
-
-- The exact `Module::process` signature and the buffer types for each signal kind.
-- How feedback wires get their unit delay (one sample vs one block of latency).
-- Whether modulation needs smoothing across a block (only relevant if block-based; all
-  `Sample` signals run at the engine sample rate, so there is no separate control rate).
-- Real-time-safety strategy on the audio thread (allocation/locking rules).
-
-## Candidate shapes
-
-### A. Block-based
-```text
-fn process(&mut self, ctx: &ProcessCtx, inputs: &Ports, outputs: &mut Ports)
-// each Sample buffer holds `ctx.frames` samples (e.g. 64–128)
-// Events are a timestamped slice covering the block
-// Feedback wire latency = 1 block
+fn process(&mut self, ctx: &mut ProcessCtx) -> Tail;
 ```
-Pros: throughput, cache-friendly.
-Cons: coarser feedback latency; inner per-sample loops needed for tight feedback.
 
-### B. Sample-by-sample
-```text
-fn process(&mut self, ctx: &ProcessCtx, inputs: &Frame, outputs: &mut Frame)
-// one sample per kind per call; Events delivered at their exact sample
-// Feedback wire latency = 1 sample
-```
-Pros: simplest mental model, tightest feedback, classic modular feel.
-Cons: per-call overhead, harder to hit real-time budgets at scale.
+- A `Sample` buffer holds `ctx.frames` values. (Event ports will extend `ProcessCtx`; not
+  built yet.)
+- `sample_rate` and `time` come from the engine each tick — a module does not store them.
+- Feedback wires take a one-block unit delay.
+- `process` must not allocate or lock; allocation happens in `prepare`.
 
-### C. Unified (block contract, N can be 1)
-Write modules against a block contract where the frame count is a runtime parameter; the
-engine may choose N=1 to behave sample-accurate. Lets us delay the *performance* tradeoff
-while standardizing the *interface*.
+## Why block-based
 
-## Decision criteria (to revisit)
+- **Throughput & cache locality.** Processing a block amortizes per-call (dynamic-dispatch)
+  overhead and keeps inner loops tight and vectorizable — central to the cache-friendly
+  engine requirement.
+- **Per-sample control is still exact.** A module iterates the block internally, so a
+  frequency or amplitude signal controls the output sample-by-sample (e.g. the sine generator
+  computes each sample's phase from `ctx.time` and that sample's `frequency`).
+- Pure **sample-by-sample dispatch** (one call per sample) is rejected: per-call overhead and
+  no room to vectorize. The block contract can use a block size of 1 when sample-accurate
+  behavior is required, at the cost of that overhead.
 
-- Feedback fidelity required by target effects (delay/FM feedback).
-- Real-time CPU budget and target graph sizes.
-- Implementation complexity of the scheduler.
+## Open within this model
 
-We will pick one (likely A or C) once the module trait and a first oscillator/filter are
-prototyped against a throwaway harness.
+- Block-size policy: device-driven (cpal's buffer) vs a fixed internal size.
+- Event-port representation in `ProcessCtx` (a timestamped slice per block).

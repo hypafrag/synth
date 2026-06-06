@@ -11,9 +11,12 @@
 
 ## Project status & code-vs-docs conflicts
 
-Documentation currently runs **far ahead of implementation**: most of `docs/` describes
-intended design that is not built yet (the crates are still placeholders). Treat the docs as
-the target design, not a description of existing code.
+Documentation still runs **ahead of implementation** — treat the docs as the target design.
+Built so far: patch YAML model + parsing; block-based engine (registry, topological schedule,
+buffers, per-block tick with `time`); modules `const_generator`, `sine_generator`,
+`audio_output`; cpal real-time output; CLI `run` and `render`. Not built yet: typed
+ports/`Event` handling, dynamic ports, prefab flattening, voice replication, most modules,
+MIDI/HID, networking, UI.
 
 When writing or changing code and you find the documentation **conflicts with the existing
 implementation**, do not silently pick a side. Stop and discuss with me how to resolve it —
@@ -27,7 +30,7 @@ All design lives in `docs/architecture/` (Markdown with inline Mermaid; GitHub r
 - `02-repo-structure.md` — multi-repo layout, submodules, crate wiring, onboarding
 - `03-library-components.md` — internal components of synth-core
 - `04-signal-and-ports.md` — signal kinds, ports, connection rules
-- `05-processing-model.md` — the deferred block-vs-sample processing decision
+- `05-processing-model.md` — block-based processing; the `ProcessCtx` contract
 - `06-signal-observation.md` — UI signal taps (debug), not graph modules
 - `07-execution-and-events.md` — one clock (output-driven tick), async input draining
 - `08-polyphony.md` — implicit per-voice replication (topological)
@@ -50,12 +53,10 @@ Hard constraints on the sound engine implementation:
 Not yet decided. When one is resolved, document it in the relevant `docs/` file and remove
 it here.
 
-- **Audio / MIDI / HID backend crates** — e.g. cpal / midir, behind I/O traits so headless
-  and offline work without hardware.
+- **MIDI / HID backend crates** — likely `midir` / `hidapi`, behind I/O traits. (Audio output
+  uses `cpal`, already implemented; an offline/no-hardware backend is still TBD.)
 - **LAN discovery + transport** — mDNS? UDP beacon? TCP vs QUIC for push. Discovery + push
   first; live-input/signal routing across hosts later.
-- **Processing granularity** (block vs sample-by-sample) is intentionally deferred — see
-  `05-processing-model.md` for the candidate shapes.
 
 ## Working agreements
 
