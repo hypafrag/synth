@@ -59,3 +59,70 @@ edge. The only cost is up to one block of input latency (≈1–3 ms at 64–128
 The exact in-memory event representation and the `process` signature depend on the deferred
 processing model (see `05-processing-model.md`); the driver model and per-block draining
 above hold regardless of that choice.
+
+## Producing one buffer
+
+### Constant pure tone
+
+`ConstGenerator → SineOscillator.frequency`, `SineOscillator → AudioOutput`. The engine
+evaluates each node once in dependency order and caches its output for the tick.
+
+```mermaid
+sequenceDiagram
+    participant Drv as Audio driver
+    participant Eng as Engine
+    participant Const as ConstGenerator
+    participant Osc as SineOscillator
+    participant Out as AudioOutput
+
+    Drv->>Eng: fill buffer (N frames) — one tick
+    Note over Eng: evaluate nodes in dependency order,<br/>each once, output cached
+    Eng->>Const: process(io)
+    Const-->>Eng: out = 440, N frames
+    Eng->>Osc: process(io)
+    Note right of Osc: reads cached Const out as frequency,<br/>advances phase across N frames
+    Osc-->>Eng: out = sine, N frames
+    Eng->>Out: process(io)
+    Note right of Out: copies Osc out into ch0 and ch1 (fan-out)
+    Out-->>Eng: device buffer filled
+    Eng-->>Drv: buffer ready
+```
+
+### Keyboard input (polyphonic)
+
+`MidiKeyboard.pitch/gate → voice region (SineOscillator → VCA) → AudioOutput`. MIDI arrives
+asynchronously; the keyboard drains it per block, and the engine runs the voice region once
+per active note (`08-polyphony.md`), summing at the output.
+
+```mermaid
+sequenceDiagram
+    participant Midi as MIDI thread
+    participant Q as Event queue (lock-free)
+    participant Drv as Audio driver
+    participant Eng as Engine
+    participant Kbd as MidiKeyboard
+    participant Voice as voice region (Sine to VCA)
+    participant Out as AudioOutput
+
+    Note over Midi,Q: asynchronous — any time before the tick
+    Midi->>Q: note-on(60), note-on(64)
+
+    Drv->>Eng: fill buffer (N frames) — one tick
+    Eng->>Kbd: process(io)
+    Kbd->>Q: drain events within this block
+    Q-->>Kbd: note-on(60)@offset, note-on(64)@offset
+    Note over Kbd: one voice per held note,<br/>emit per-voice pitch and gate
+    Kbd-->>Eng: active voices = [v60, v64]
+
+    loop each active voice
+        Eng->>Voice: process(io) with this voice's pitch and gate
+        Note right of Voice: own phase and envelope per voice
+        Voice-->>Eng: voice out, N frames
+    end
+
+    Eng->>Out: process(io)
+    Note right of Out: sum all voice outputs into ch0 and ch1
+    Out-->>Eng: device buffer filled
+    Eng-->>Drv: buffer ready
+```
+
