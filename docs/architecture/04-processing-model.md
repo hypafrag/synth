@@ -1,4 +1,4 @@
-# Processing model (DEFERRED — decision #5)
+# Processing model (deferred)
 
 We are **not** committing to a sample-by-sample vs block-based engine yet. This note
 records why the decision can wait and what it will affect, so the rest of the

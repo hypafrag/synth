@@ -1,56 +1,93 @@
 # System Overview
 
-Containers, external actors, hardware, and the LAN. See `CLAUDE.md` for decisions.
+synth turns a network of hosts and their I/O devices into one integrated instrument. Hosts
+are heterogeneous — desktops, laptops, headless servers — and each may have any audio and
+MIDI/HID devices attached. The same software runs on every host and composes those
+scattered devices and processing resources into a single system over the LAN.
+
+This document describes the **building blocks and how they compose**, not a fixed topology:
+you arrange them to fit whatever hardware you have.
+
+## Building blocks
+
+```mermaid
+flowchart TB
+  user(["Person · author / performer"])
+
+  subgraph host["A host — desktop, laptop, or headless server"]
+    cli["synth-cli<br/>runs on any host"]
+    ui["synth-ui<br/>where a display + input devices exist"]
+    core[("synth-core<br/>embedded by every instance")]
+  end
+
+  subgraph devices["Attached I/O devices · any subset"]
+    audio["Audio in / out"]
+    ctl["MIDI / HID"]
+  end
+
+  lan{{"LAN"}}
+
+  user -->|"author / play"| ui
+  cli -. embeds .-> core
+  ui -. embeds .-> core
+  core <-->|"capture / playback"| audio
+  core <-->|"input / control"| ctl
+  core <-->|"discover, push pipelines, route signals"| lan
+```
+
+- **Host** — any machine on the LAN. Desktops, laptops, and headless servers are all just
+  hosts that differ in which devices and front-ends they carry.
+- **synth-core** — the engine library; every instance embeds it.
+- **synth-cli** — the command-line instance; runs on any host. It also provides a
+  server/daemon mode that listens on the LAN and runs pipelines pushed to it.
+- **synth-ui** — the visual authoring instance; runs on hosts that have a display and input
+  devices.
+- **I/O devices** — audio in/out and MIDI/HID, attached to whichever host they are
+  physically connected to. A host may have any subset, including none.
+- **LAN** — instances discover one another and interconnect: push pipelines between hosts
+  and route signals and live input across hosts.
+
+## Example arrangement
+
+One arrangement among many — mix and match to suit your hardware.
 
 ```mermaid
 flowchart LR
-  author([Author])
-  performer([Performer])
+  lan{{"LAN"}}
 
-  subgraph WS[Authoring workstation]
-    ui["synth-ui<br/>visual authoring"]
-    uicore[("synth-core")]
+  subgraph laptop["Laptop · display + input"]
+    l1["synth-ui"]
+    l2["synth-cli"]
   end
+  aif["USB audio interface"]
+  kbd["MIDI keyboard"]
 
-  subgraph LOCAL[Terminal]
-    cli["synth-cli<br/>interactive"]
-    clicore[("synth-core")]
+  subgraph srv["Headless server · no display"]
+    s1["synth-cli"]
   end
+  mon["Studio monitors"]
 
-  lan{{"Local network (LAN)"}}
-
-  subgraph REMOTE[Remote host]
-    server["synth-cli<br/>headless / server mode"]
-    remotecore[("synth-core")]
-    subgraph HW[Host hardware]
-      spk["Audio out"]
-      mic["Audio in"]
-      midi["MIDI / HID"]
-    end
+  subgraph desk["Desktop · display + input"]
+    d1["synth-ui"]
   end
+  mic["Microphone"]
 
-  ui -. embeds .-> uicore
-  cli -. embeds .-> clicore
-  server -. embeds .-> remotecore
+  aif --- laptop
+  kbd --- laptop
+  mon --- srv
+  mic --- desk
 
-  author -->|"compose pipeline<br/>drag & drop, wire ports"| ui
-  performer -->|"play / control"| midi
-
-  ui -->|"discover instances<br/>push pipeline (ip:port)"| lan
-  cli -->|"discover / push"| lan
-  lan -->|"receive & run pipeline<br/>(future: live input)"| server
-
-  remotecore --> spk
-  mic --> remotecore
-  midi --> remotecore
+  laptop <--> lan
+  srv <--> lan
+  desk <--> lan
 ```
 
-**The headless instance is `synth-cli`**, not a separate program — the same binary runs
-either interactively or in a headless server/daemon mode that listens on the LAN, receives
-a pushed pipeline, and runs it on its host's hardware (decision #12). Any instance
-(`synth-ui` or `synth-cli`, local or remote) embeds `synth-core` and can run pipelines on
-its own local hardware; the diagram shows hardware on the remote host only to keep the push
-flow legible.
+Here a laptop authors patches and carries an audio interface and keyboard, a headless
+server drives studio monitors, and a desktop contributes a microphone — all composed into
+one system over the LAN. Any other combination of hosts, devices, and front-ends is equally
+valid.
 
-**Networking scope:** v1 is discovery + pushing a pipeline to a headless `synth-cli`.
-Later: streaming live user input (MIDI/HID) to a remote instance.
+## Networking scope
+
+v1: instances discover each other on the LAN and push a pipeline from one host to another.
+Later: route live signals and user input (MIDI/HID) across hosts.

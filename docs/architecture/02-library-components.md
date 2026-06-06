@@ -1,7 +1,6 @@
 # synth-core — Internal Components
 
 Internal components of the core library and how the front-ends use them.
-See `CLAUDE.md` for decisions.
 
 ```mermaid
 flowchart TB
@@ -44,8 +43,8 @@ flowchart TB
 - **Module System + Registry** — the `Module` trait + port metadata, and a registry
   mapping type-id → factory. Built-ins: oscillators, filters, audio I/O, MIDI/HID, mixer.
 - **Engine** — compiles a Pipeline into a runnable form; scheduling and feedback unit-delay.
-  Also exposes **signal taps** (decision #13). Processing strategy is **deferred**
-  (decision #5, see `04-processing-model.md`).
+  Also exposes **signal taps** (see `05-signal-observation.md`). Processing strategy is
+  **deferred** (see `04-processing-model.md`).
 - **I/O Backends** — traits over audio in/out, MIDI, HID. Concrete impls (cpal/midir/…)
   are swappable; offline/headless use no-hardware impls.
 - **Persistence** — serde load/save of the Pipeline Model. Same format reused as the
@@ -54,4 +53,4 @@ flowchart TB
 - **Signal observation (tap)** — the Engine can expose any output port's live signal to an
   observer via a non-invasive, lock-free read-only tap. **Not a graph module and not
   serialized** into the patch; it exists only at runtime and is consumed by the UI for
-  debug scopes/meters/spectra. See `05-signal-observation.md` and decision #13.
+  debug scopes/meters/spectra. See `05-signal-observation.md`.

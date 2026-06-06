@@ -1,7 +1,7 @@
-# Signal observation (taps) — decision #13
+# Signal observation (taps)
 
 How the UI inspects live signals for debugging. Signal inspection is a UI-only concern,
-deliberately outside the synth graph. See `CLAUDE.md`.
+deliberately outside the synth graph.
 
 ## What it is
 
@@ -16,7 +16,8 @@ Three design constraints place observation outside the graph (rather than as a "
 module" wired into a signal path):
 
 - **Patch portability.** The graph/patch must transfer and run identically on a headless
-  instance (decision #12). UI-specific concerns must stay out of the serialized patch.
+  host (see `01-system-overview.md`). UI-specific concerns must stay out of the serialized
+  patch.
 - **Non-invasiveness.** Attaching or removing observation must never change what you hear;
   an extra node in the path could alter buffering, latency, or summing.
 - **Layering.** Rendering scopes is inherently UI; `synth-core` and a headless `synth-cli`
@@ -31,11 +32,12 @@ The Engine exposes a tap on any output port with these properties:
 2. **Runtime-only.** Taps are UI state, never serialized. The same patch runs identically
    on headless with zero taps.
 3. **Any output port is observable.** Since each input port has exactly one incoming edge
-   (decision #4), tapping output ports covers every signal in the graph.
+   (see `03-signal-and-ports.md`), tapping output ports covers every signal in the graph.
 4. **Thread-safe, real-time-safe handoff.** On a real-time engine the tap copies samples
    off the audio thread via a lock-free SPSC ring buffer; the audio thread never blocks,
    allocates, or locks for a tap. A slow UI reader drops/overwrites old samples rather than
-   stalling audio. (Exact buffer shape ties into the processing model, decision #5.)
+   stalling audio. (Exact buffer shape ties into the processing model; see
+   `04-processing-model.md`.)
 5. **Kind-aware views.** The UI picks a visualization from the port's `SignalKind`:
    `Audio` → scope / spectrum, `Control` → value/meter over time, `Event` → event log.
 
@@ -54,8 +56,8 @@ The UI owns all rendering; `synth-core` only makes the samples observable.
 
 A tap is "expose this port's recent signal," so the same capability exposed over the LAN
 lets the UI observe a **remote headless instance's** signals — remote debugging of a pushed
-pipeline, fitting the discovery/push story (decision #8). Out of scope for v1; the tap
-design must not preclude it.
+pipeline, fitting the discovery/push story (see `01-system-overview.md`). Out of scope for
+v1; the tap design must not preclude it.
 
 ## Open sub-questions
 

@@ -1,7 +1,10 @@
 # synth — modular synth platform
 
-> Living design document. Keep this consistent with the codebase and the diagrams in
-> `docs/architecture/`. Update it whenever a design decision is made, changed, or reversed.
+> Persistent working memory for the assistant across sessions — **not** project
+> documentation. It records key decisions, conventions, and pointers so they survive between
+> sessions. Project documentation lives in `docs/`. This file may reference `docs/`; the
+> docs must never reference this file. Keep this consistent with the code and the docs;
+> update it whenever a design decision is made or changed.
 
 ## Vision
 
@@ -10,9 +13,9 @@ A modular synthesizer platform built around **pipelines**: directed graphs of it
 outputs are wired together. Three deliverables:
 
 1. **Core library** — build, load, save, and run pipelines. Embeddable in UI or headless apps.
-2. **CLI app** — exposes library functionality from the terminal, and doubles as the
-   **headless instance**: a server/daemon mode that listens on the LAN and runs pushed
-   pipelines. There is no separate headless program (decision #12).
+2. **CLI app** — exposes library functionality from the terminal; runs on any host
+   (including headless servers) and provides a server/daemon mode that listens on the LAN
+   and runs pushed pipelines (decision #12).
 3. **UI authoring tool** — visual drag-and-drop composition: place items, connect ports.
    Also provides debug **signal observation**: inspect the live signal at any port via the
    engine's out-of-band tap (decision #13). Visualization is UI-only — never a graph module.
@@ -40,7 +43,7 @@ superseded choices or "removed X" notes here.
 | 9 | **Multi-repo with a dev superrepo.** The `synth` repo (the *dev repo*) holds docs + a development workspace; `synth-core`, `synth-cli`, `synth-ui` are separate git repositories included here as git submodules. | Accepted | Independent versioning/release per component. All on `master` with GitHub remotes. |
 | 10 | **Crate wiring: git dependency + dev-workspace `[patch]`.** Each crate's committed manifest depends on `synth-core` via a *git* dependency (so a standalone clone builds with zero setup); the dev repo's workspace `[patch]`es that git source to the local submodule path. | Accepted | Clone-and-go onboarding. Rejected committed `path` deps (break standalone clones) and `version`+`path` (needs crates.io publish). See "Repositories" below. |
 | 11 | **License: `MIT OR Apache-2.0`** (dual) for all repos. | Accepted | Permissive — allows commercial/proprietary use anywhere. Rust-ecosystem standard; downstream picks either (Apache patent grant or MIT GPLv2-compat). Each repo ships `LICENSE-MIT` + `LICENSE-APACHE`; crates set `license = "MIT OR Apache-2.0"`. |
-| 12 | **The headless instance is `synth-cli` in server mode**, not a separate binary. | Accepted | The CLI runs either interactively or as a headless daemon that listens on the LAN and runs pushed pipelines. Avoids a redundant 4th binary; the network push target is just `synth-cli`. |
+| 12 | **Two front-ends; `synth-cli` serves headless hosts.** `synth-cli` runs on any host and has a server/daemon mode that listens on the LAN and runs pushed pipelines; `synth-ui` runs on hosts with a display + input. | Accepted | A headless host is just a host running `synth-cli`; no dedicated headless binary to build or maintain. |
 | 13 | **Signal observation is an out-of-band engine tap, not a graph module.** Visualization (scopes/meters/spectra) lives only in the UI; it observes any output port via a non-invasive, read-only, real-time-safe tap that is never serialized into the patch. | Accepted | Keeps patches portable to headless (decision #12) and observation non-invasive. See `docs/architecture/05-signal-observation.md`. |
 
 ## Repositories
@@ -62,7 +65,7 @@ synth/                       <- dev repo (this one)
   Cargo.lock                 committed: locks the dev environment for reproducible onboarding
   CLAUDE.md
   docs/architecture/         Design notes (.md) with Mermaid diagrams embedded inline
-    01-system-overview.md    Containers, external actors, hardware, network
+    01-system-overview.md    Building blocks composed across networked hosts + devices
     02-library-components.md Internal components of the core library
     03-signal-and-ports.md   Port/signal-kind model (decision #3, #4)
     04-processing-model.md   The deferred block-vs-sample decision (decision #5)
@@ -97,6 +100,10 @@ cargo build        # builds all three crates against local sources
 - **Architecture before code.** High-level design lives in `docs/architecture/` as Markdown
   with **Mermaid** diagrams embedded inline (GitHub renders them; no build step).
 - **Docs and code stay consistent.** A change to one is incomplete without the other.
+- **Docs are self-contained; never reference CLAUDE.md.** This file is the assistant's
+  private memory, not project documentation. Design docs must stand on their own: cross-link
+  *other docs* by filename and state rationale inline. Never write "see CLAUDE.md" or cite
+  `decision #N` (those numbers only exist here) in `docs/`.
 - **Docs present the current design, not its history.** Every doc must read as a clean
   description of the system as it is now — as if it were designed correctly the first time.
   Do not narrate iterations or corrections, and do not reference prior/removed/rejected
