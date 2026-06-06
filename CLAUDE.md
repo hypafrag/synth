@@ -32,22 +32,40 @@ by editing history.
 | 6 | **Serialization format for patches** (serde target: JSON vs RON vs binary). | Open | Same format is reused as the network push payload. |
 | 7 | **Audio/MIDI/HID backend crates** (e.g. cpal / midir). | Open | Behind I/O traits so headless + offline render work without hardware. |
 | 8 | **LAN discovery + transport mechanism** (mDNS? custom UDP beacon? TCP vs QUIC for push). | Open | Discovery + push first; live-input streaming later. |
+| 9 | **Multi-repo, not a workspace.** This `synth` repo holds only documentation; `synth-core`, `synth-cli`, `synth-ui` are separate git repositories. | Accepted | Independent versioning/release per component. Remotes exist; to be linked into this repo as git submodules once they have an initial pushed commit. |
 
-## Repository layout (planned)
+## Repositories
+
+This `synth` repo is the **documentation repo**. The three code components are separate
+git repositories, nested here and ignored by the docs repo's `.gitignore`. All four repos
+are on branch `master` with GitHub remotes:
+
+| Repo | Remote |
+|------|--------|
+| synth (docs) | `git@github.com:hypafrag/synth.git` |
+| synth-core | `git@github.com:hypafrag/synth-core.git` |
+| synth-cli | `git@github.com:hypafrag/synth-cli.git` |
+| synth-ui | `git@github.com:hypafrag/synth-ui.git` |
+
+Next step: give each sub-repo an initial pushed commit, then add them to the docs repo as
+git submodules (replacing the `.gitignore` exclusions).
 
 ```
-docs/architecture/         Design notes (.md) with Mermaid diagrams embedded inline
-  01-system-overview.md    Containers, external actors, hardware, network
-  02-library-components.md Internal components of the core library
-  03-signal-and-ports.md   Port/signal-kind model (decision #3, #4)
-  04-processing-model.md   The deferred block-vs-sample decision (decision #5)
-crates/                    Rust workspace (created once architecture stabilizes)
-  synth-core/             The library (decision #1)
-  synth-cli/              CLI front-end
-  synth-ui/               Visual authoring tool
+synth/                       <- documentation repo (this one)
+  CLAUDE.md
+  docs/architecture/         Design notes (.md) with Mermaid diagrams embedded inline
+    01-system-overview.md    Containers, external actors, hardware, network
+    02-library-components.md Internal components of the core library
+    03-signal-and-ports.md   Port/signal-kind model (decision #3, #4)
+    04-processing-model.md   The deferred block-vs-sample decision (decision #5)
+  synth-core/   (own repo)   The library (decision #1) — depends on nothing internal
+  synth-cli/    (own repo)   CLI front-end — depends on synth-core
+  synth-ui/     (own repo)   Visual authoring tool — depends on synth-core
 ```
 
-(No `crates/` yet — we are still in the architecture phase.)
+Dependency direction: `synth-cli` and `synth-ui` depend on `synth-core` (via path
+dependency locally, git dependency once remotes exist). No code crates yet — the sub-repos
+hold only a README + `.gitignore`; we are still in the architecture phase.
 
 ## Working agreements
 

@@ -1,6 +1,3 @@
 # Diagrams are Mermaid embedded directly in Markdown (rendered by GitHub) — no build artifacts.
 
-# Rust
-/target/
-**/*.rs.bk
-# Note: Cargo.lock IS committed once crates exist — this workspace ships binaries (CLI/UI).
+# synth-core / synth-cli / synth-ui are git submodules (see .gitmodules), not ignored.

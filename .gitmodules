@@ -1,0 +1,9 @@
+[submodule "synth-core"]
+	path = synth-core
+	url = git@github.com:hypafrag/synth-core.git
+[submodule "synth-cli"]
+	path = synth-cli
+	url = git@github.com:hypafrag/synth-cli.git
+[submodule "synth-ui"]
+	path = synth-ui
+	url = git@github.com:hypafrag/synth-ui.git
