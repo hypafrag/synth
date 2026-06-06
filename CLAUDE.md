@@ -32,40 +32,56 @@ by editing history.
 | 6 | **Serialization format for patches** (serde target: JSON vs RON vs binary). | Open | Same format is reused as the network push payload. |
 | 7 | **Audio/MIDI/HID backend crates** (e.g. cpal / midir). | Open | Behind I/O traits so headless + offline render work without hardware. |
 | 8 | **LAN discovery + transport mechanism** (mDNS? custom UDP beacon? TCP vs QUIC for push). | Open | Discovery + push first; live-input streaming later. |
-| 9 | **Multi-repo, not a workspace.** This `synth` repo holds only documentation; `synth-core`, `synth-cli`, `synth-ui` are separate git repositories. | Accepted | Independent versioning/release per component. Remotes exist; to be linked into this repo as git submodules once they have an initial pushed commit. |
+| 9 | **Multi-repo with a dev superrepo.** The `synth` repo (the *dev repo*) holds docs + a development workspace; `synth-core`, `synth-cli`, `synth-ui` are separate git repositories included here as git submodules. | Accepted | Independent versioning/release per component. All on `master` with GitHub remotes. |
+| 10 | **Crate wiring: git dependency + dev-workspace `[patch]`.** Each crate's committed manifest depends on `synth-core` via a *git* dependency (so a standalone clone builds with zero setup); the dev repo's workspace `[patch]`es that git source to the local submodule path. | Accepted | Clone-and-go onboarding. Rejected committed `path` deps (break standalone clones) and `version`+`path` (needs crates.io publish). See "Repositories" below. |
 
 ## Repositories
 
-This `synth` repo is the **documentation repo**. The three code components are separate
-git repositories, nested here and ignored by the docs repo's `.gitignore`. All four repos
-are on branch `master` with GitHub remotes:
+The `synth` repo is the **dev repo**: it holds the docs *and* a Cargo workspace that ties
+the three code submodules together for development. Each code component is its own git
+repository, included here as a git submodule. All four repos are on branch `master`:
 
-| Repo | Remote |
-|------|--------|
-| synth (docs) | `git@github.com:hypafrag/synth.git` |
-| synth-core | `git@github.com:hypafrag/synth-core.git` |
-| synth-cli | `git@github.com:hypafrag/synth-cli.git` |
-| synth-ui | `git@github.com:hypafrag/synth-ui.git` |
-
-Next step: give each sub-repo an initial pushed commit, then add them to the docs repo as
-git submodules (replacing the `.gitignore` exclusions).
+| Repo | Remote | Role |
+|------|--------|------|
+| synth (dev) | `git@github.com:hypafrag/synth.git` | docs + dev workspace (this repo) |
+| synth-core | `git@github.com:hypafrag/synth-core.git` | library — depends on nothing internal |
+| synth-cli | `git@github.com:hypafrag/synth-cli.git` | CLI front-end — depends on synth-core |
+| synth-ui | `git@github.com:hypafrag/synth-ui.git` | visual authoring tool — depends on synth-core |
 
 ```
-synth/                       <- documentation repo (this one)
+synth/                       <- dev repo (this one)
+  Cargo.toml                 workspace: members = the 3 submodules; [patch] -> local synth-core
+  Cargo.lock                 committed: locks the dev environment for reproducible onboarding
   CLAUDE.md
   docs/architecture/         Design notes (.md) with Mermaid diagrams embedded inline
     01-system-overview.md    Containers, external actors, hardware, network
     02-library-components.md Internal components of the core library
     03-signal-and-ports.md   Port/signal-kind model (decision #3, #4)
     04-processing-model.md   The deferred block-vs-sample decision (decision #5)
-  synth-core/   (own repo)   The library (decision #1) — depends on nothing internal
-  synth-cli/    (own repo)   CLI front-end — depends on synth-core
-  synth-ui/     (own repo)   Visual authoring tool — depends on synth-core
+  synth-core/  (submodule)   placeholder lib crate
+  synth-cli/   (submodule)   placeholder bin crate (git dep on synth-core)
+  synth-ui/    (submodule)   placeholder bin crate (git dep on synth-core)
 ```
 
-Dependency direction: `synth-cli` and `synth-ui` depend on `synth-core` (via path
-dependency locally, git dependency once remotes exist). No code crates yet — the sub-repos
-hold only a README + `.gitignore`; we are still in the architecture phase.
+### Crate wiring (decision #10)
+
+- **Committed in each crate:** `synth-core = { git = "ssh://git@github.com/hypafrag/synth-core.git", branch = "master" }`.
+  A standalone clone of `synth-cli`/`synth-ui` builds with no setup (Cargo fetches core from git).
+- **Dev override:** the dev-repo `Cargo.toml` has
+  `[patch."ssh://git@github.com/hypafrag/synth-core.git"] synth-core = { path = "synth-core" }`.
+  Building anywhere inside the dev repo redirects the git dep to the local submodule, so
+  edits to `synth-core` are picked up immediately — no push, one `target/`, one lockfile.
+  (Verify: `synth-core` has no `source` line in the dev `Cargo.lock`.)
+- The `[patch]` key string MUST match the dependency's git URL exactly.
+
+### Getting started (onboarding)
+
+```
+git clone --recurse-submodules git@github.com:hypafrag/synth.git
+cd synth
+cargo build        # builds all three crates against local sources
+```
+(After a plain clone: `git submodule update --init`.) That's the whole setup.
 
 ## Working agreements
 

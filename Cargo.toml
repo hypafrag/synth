@@ -1,0 +1,14 @@
+# Development workspace for the synth platform.
+#
+# This file lives ONLY in the dev repo. The submodule crates (synth-core, synth-cli,
+# synth-ui) are independent repos; their committed manifests depend on synth-core via a
+# git dependency so each builds standalone. Here we redirect that git dependency to the
+# local submodule working copy via [patch], so a developer who clones the dev repo with
+# submodules builds everything against local sources — edit any crate, rebuild, no push.
+[workspace]
+resolver = "2"
+members = ["synth-core", "synth-cli", "synth-ui"]
+
+# Key string must match the git URL used by synth-cli / synth-ui exactly.
+[patch."ssh://git@github.com/hypafrag/synth-core.git"]
+synth-core = { path = "synth-core" }

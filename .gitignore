@@ -1,3 +1,7 @@
 # Diagrams are Mermaid embedded directly in Markdown (rendered by GitHub) — no build artifacts.
 
 # synth-core / synth-cli / synth-ui are git submodules (see .gitmodules), not ignored.
+
+# Cargo build output of the development workspace.
+/target/
+# Cargo.lock IS committed here: it locks the whole dev environment for reproducible onboarding.
