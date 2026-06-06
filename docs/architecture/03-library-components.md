@@ -40,8 +40,11 @@ flowchart TB
   ports, edges. "The patch."
 - **Signal & Ports** — `SignalKind` (`Sample | Event`), port descriptors, buffers. Edge
   legality = matching kinds. See `04-signal-and-ports.md`.
-- **Module System + Registry** — the `Module` trait + port metadata, and a registry
-  mapping type-id → factory. Built-ins: oscillators, filters, audio I/O, MIDI/HID, mixer.
+- **Module System + Registry** — every module implements the single `Module` trait and
+  declares its ports as type metadata; a registry maps type-id → factory. Modules are
+  **registered statically and compiled into the binary**, so adding or removing one is a
+  source change and a rebuild. The trait can use idiomatic Rust freely (in-process, no FFI
+  boundary). Built-ins: oscillators, filters, audio I/O, MIDI/HID, mixer.
 - **Engine** — compiles a Pipeline into a runnable form; drives one tick per output buffer,
   evaluates in dependency order, applies feedback unit-delay, and drains timestamped input
   events (see `07-execution-and-events.md`). Runs polyphonic voice groups (see

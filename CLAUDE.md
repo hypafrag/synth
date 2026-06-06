@@ -32,6 +32,17 @@ All design lives in `docs/architecture/` (Markdown with inline Mermaid; GitHub r
 - `07-execution-and-events.md` — one clock (output-driven tick), async input draining
 - `08-polyphony.md` — voices via Poly group (structural replication)
 
+## Engineering requirements
+
+Hard constraints on the sound engine implementation:
+
+- **Cache-friendly engine.** The sound-producing engine must use lightweight data structures
+  and a CPU-cache-friendly memory layout — prefer contiguous buffers and data-oriented
+  layout; avoid pointer chasing, per-tick heap allocation, and locks on the audio path.
+- **Zero-cost profiling timers.** The sound-processing code must be instrumented with
+  nanosecond-resolution profiling timers, gated behind a compile-time switch (a Cargo
+  feature) so they compile out entirely — zero runtime overhead — in distribution builds.
+
 ## Open questions
 
 Not yet decided. When one is resolved, document it in the relevant `docs/` file and remove
