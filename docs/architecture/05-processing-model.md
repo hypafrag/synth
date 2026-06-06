@@ -14,7 +14,7 @@ and behind the **Engine** boundary, everything else is free to stabilize first.
 ## What it will affect (when decided)
 
 - The exact `Module::process` signature and the buffer types for each signal kind.
-- How feedback edges get their unit delay (one sample vs one block of latency).
+- How feedback wires get their unit delay (one sample vs one block of latency).
 - Whether modulation needs smoothing across a block (only relevant if block-based; all
   `Sample` signals run at the engine sample rate, so there is no separate control rate).
 - Real-time-safety strategy on the audio thread (allocation/locking rules).
@@ -26,7 +26,7 @@ and behind the **Engine** boundary, everything else is free to stabilize first.
 fn process(&mut self, ctx: &ProcessCtx, inputs: &Ports, outputs: &mut Ports)
 // each Sample buffer holds `ctx.frames` samples (e.g. 64–128)
 // Events are a timestamped slice covering the block
-// Feedback edge latency = 1 block
+// Feedback wire latency = 1 block
 ```
 Pros: throughput, cache-friendly.
 Cons: coarser feedback latency; inner per-sample loops needed for tight feedback.
@@ -35,7 +35,7 @@ Cons: coarser feedback latency; inner per-sample loops needed for tight feedback
 ```text
 fn process(&mut self, ctx: &ProcessCtx, inputs: &Frame, outputs: &mut Frame)
 // one sample per kind per call; Events delivered at their exact sample
-// Feedback edge latency = 1 sample
+// Feedback wire latency = 1 sample
 ```
 Pros: simplest mental model, tightest feedback, classic modular feel.
 Cons: per-call overhead, harder to hit real-time budgets at scale.

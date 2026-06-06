@@ -34,7 +34,7 @@ and its output cached for this tick. Consequences:
 
 - **Fan-out is cheap.** A producer feeding many inputs is computed once; consumers read the
   cached output.
-- **Feedback edges** read the *previous* tick's value via a unit delay, so a cyclic graph is
+- **Feedback wires** read the *previous* tick's value via a unit delay, so a cyclic graph is
   still computable in one pass (see `04-signal-and-ports.md`).
 
 The audio-output node is simply where the schedule ends; it is not a special "puller".

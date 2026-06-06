@@ -1,68 +1,64 @@
 # Polyphony (voices)
 
-How several notes sound at once, built from monophonic primitives.
+Polyphony is **implicit and topological**. There is no group node, no nesting, and no voice
+count in the patch — you wire ordinary modules, and the engine runs the region driven by a
+polyphonic source once per active voice.
 
-## One oscillator is one voice
+## How it works
 
-A `SineGenerator` produces one tone; it has one phase. Polyphony is not a property of an
-oscillator — it is **running a voice path N times and summing**, plus deciding which held
-note maps to which copy. Three parts:
+- **Polyphonic sources** emit several concurrent voices. A `MidiKeyboard` holding a chord of
+  three notes produces three concurrent `(pitch, gate)` voices on its outputs.
+- **Polyphony propagates along wires.** A module is **per-voice** if any of its inputs carry a
+  polyphonic signal (directly or transitively from a poly source); a module whose inputs are
+  all monophonic is **shared** and runs once. A mono signal feeding a per-voice module is
+  **broadcast** to every voice.
+- **Polyphony collapses at a sum.** A `Mixer` (or the audio output) takes a polyphonic input
+  and produces a single mixed mono output — that is where voices recombine.
+- **Each voice has independent state** (its own phase, envelope, filter memory). That is why
+  two notes held at once sit at different points in their waveforms/envelopes.
+- **Voices are dynamic and unbounded.** One is created per active note and released when its
+  tail finishes; there is no fixed voice count to configure and no hard cap (bounded only by
+  available CPU).
 
-1. **Voice allocation** — turn the note on/off `Event` stream into K voice slots. Each voice
-   yields a **pitch** and a **gate** (1 while held, 0 once released) as `Sample` signals.
-2. **The voice path** — per voice, a subgraph built from primitives (e.g.
-   `SineGenerator(frequency = pitch) × gate`) producing a mono `Sample`.
-3. **Sum** the K voice outputs into one mono `Sample`.
-
-## Poly group
-
-A **Poly group** is a container in the graph. You author *one* voice subgraph inside it; the
-Engine runs **K instances** of that subgraph, feeds each its own per-voice pitch/gate from
-the allocator, and sums their outputs to the group's mono output. Monophonic is just K = 1.
+The patch stays a flat, ordinary graph. The engine infers the per-voice region from
+connectivity — nothing in the file marks it.
 
 ```mermaid
 flowchart LR
-  notes["Note events (Event)"]
-  alloc["Voice allocator"]
-  subgraph poly["Poly group — K voice instances"]
-    v1["voice 1 subgraph"]
-    v2["voice 2 subgraph"]
-    vk["voice K subgraph"]
+  midi["MidiKeyboard<br/>(polyphonic source)"]
+  subgraph voice["per-voice region — inferred, run once per active note"]
+    osc["SineOscillator"]
+    vca["VCA"]
   end
-  sum["Sum"]
-  out["mono Sample out"]
+  out["AudioOutput<br/>(sums voices)"]
 
-  notes --> alloc
-  alloc -->|"per-voice pitch + gate"| poly
-  v1 --> sum
-  v2 --> sum
-  vk --> sum
-  sum --> out
+  midi -->|pitch| osc
+  midi -->|gate| vca
+  osc --> vca
+  vca --> out
 ```
 
-Each instance keeps its **own state** — independent phase, envelope, filter memory. That is
-exactly why two keys held at once sit at different points in their waveforms/envelopes.
+The dashed region is **not** authored or stored — it is the engine's view of which nodes are
+reachable from a poly source before voices are summed.
 
-Primitives stay monophonic and signals stay scalar (consistent with `04-signal-and-ports.md`):
-the "do it N times" lives only in the Poly group, and oscillators never know polyphony exists.
-The modular payoff is that any per-voice timbre (sine → filter → envelope → …) is built from
-primitives, rather than needing a bespoke polyphonic module.
+## Example: MIDI keyboard → tones
+
+Wire `MidiKeyboard.pitch → SineOscillator.frequency`, `MidiKeyboard.gate → VCA.gain`,
+`SineOscillator → VCA → AudioOutput`. Holding three keys runs the `SineOscillator`+`VCA` path
+three times (one voice per note, each with its own phase), and the audio output sums them. A
+single held key runs it once — monophony is just the one-voice case, with no special handling.
 
 ## Voice lifecycle
 
-- **Note-on** assigns the note to a free voice and raises its gate at the event's sample
-  offset (see `07-execution-and-events.md`).
-- **Note-off** lowers the gate. The voice is **not** freed immediately — it stays active
-  until its release tail finishes (a gated raw sine ends at once; a voice with an envelope
-  rings out), then returns to the free pool.
-- **Voice stealing**: when a note-on arrives with no free voice, the allocator reclaims one
-  (e.g. the oldest) and reassigns it.
+- A note-on **creates** a voice (no slot assignment, no stealing by design).
+- A note-off releases it; the voice keeps running until its output tail is silent (a gated raw
+  sine ends at once; a voice with an envelope rings out), then the engine reclaims it.
+- Under extreme load the engine may shed voices to protect the audio thread, but that is a
+  runtime safeguard, not a configured limit.
 
-## Example: MIDI keyboard → polyphonic pure tones
+## Consistency with the rest of the design
 
-```
-MidiInput (Event) -> Poly group { voice: SineGenerator(frequency = pitch) * gate } -> AudioOutput
-```
-
-Holding three keys assigns three voices, each a sine at its note's pitch gated while held;
-the group sums them to mono and the audio output plays the result.
+Modules remain polyphony-unaware (`09-module-contract.md`) — an oscillator is always one
+voice and never knows it is replicated. Signals remain mono (`04-signal-and-ports.md`); a
+"polyphonic signal" is simply the engine running mono signals once per voice, not a new signal
+kind or a channel count.

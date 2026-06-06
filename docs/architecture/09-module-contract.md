@@ -19,7 +19,7 @@ pub enum SignalKind { Sample, Event }
 pub struct PortDesc {
     pub name: &'static str,
     pub kind: SignalKind,
-    pub default: f32,   // Sample inputs: value used when unconnected (the "knob"); else ignored
+    pub default: f32,   // Sample inputs: author-defined value read when unconnected; else ignored
 }
 
 pub enum ParamKind {
@@ -63,10 +63,11 @@ pub trait Module: Send {
 
 Three distinct things, often confused:
 
-- **Ports** are typed `Sample`/`Event`, mono; an edge is legal only between matching kinds
-  (`04-signal-and-ports.md`). Each input port takes one edge.
-- **`Sample` input default** — a `Sample` input carries a default value used when nothing is
-  wired to it. *That default is the knob* the user turns; a wire overrides it.
+- **Ports** are typed `Sample`/`Event`, mono; a wire is legal only between matching kinds
+  (`04-signal-and-ports.md`). Each input port takes one wire.
+- **Unconnected `Sample` inputs** read an author-defined fallback (the `default` in
+  `PortDesc`). The patch stores no per-input values; to feed a constant, wire a
+  `ConstGenerator` (its `value` param holds the number). A wire always overrides the fallback.
 - **Params** are a module's **non-signal configuration**: settings chosen in the UI and saved
   in the patch, never wired and never read as a per-sample signal. They select what the
   module *is* or how it is *shaped*.
@@ -105,8 +106,8 @@ This single rule covers every variable-shape module — there is no separate mec
   audio thread.
 - **`process`** is the per-tick work. Its exact signature (the `ProcessIo` shape, and whether
   a tick is a block or a single sample) is deliberately deferred — see
-  `05-processing-model.md`. Modules are polyphony-unaware; the Poly group instantiates them
-  per voice (`08-polyphony.md`).
+  `05-processing-model.md`. Modules are polyphony-unaware; the engine replicates them per
+  voice where polyphony applies (`08-polyphony.md`).
 - The **engine** wraps each `process` call in nanosecond profiling instrumentation — modules
   do not add their own timers.
 
@@ -127,18 +128,18 @@ keyboard's learned control map.
 3. The UI's learn action reads the next hint and **appends it to `mapped_controls`**.
 4. That structural edit makes the host re-run `describe`; the engine **prepares the updated
    node off the audio thread and splices it in at a tick boundary** (`07-execution-and-events.md`).
-   The new output appears, **inert until wired** — existing nodes and edges are untouched.
+   The new output appears, **inert until wired** — existing nodes and wires are untouched.
 5. `mapped_controls` serializes with the node, so the mapping is restored on load.
 
 ### Responsibility split
 
 | Actor | Role |
 |-------|------|
-| **Model / host** | source of truth; applies structural edits, re-runs `describe`, reconciles ports & edges |
+| **Model / host** | source of truth; applies structural edits, re-runs `describe`, reconciles ports & wires |
 | **Module** | declares ports via `describe(params)`; publishes discovery hints; never mutates its own ports/params |
 | **UI** | initiates edits (directly or from hints); renders the current model; subscribes to model changes to stay in sync |
 | **Engine** | prepares and splices the changed node at a tick boundary; keeps running |
 
-Adding an output never breaks existing edges (it starts unconnected). Removing a port, or
-shrinking an input count, additionally requires the model to drop the edges that referenced
+Adding an output never breaks existing wires (it starts unconnected). Removing a port, or
+shrinking an input count, additionally requires the model to drop the wires that referenced
 it.

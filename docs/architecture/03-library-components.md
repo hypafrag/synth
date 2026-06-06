@@ -17,7 +17,7 @@ flowchart TB
   end
 
   modules -->|ports declare kinds| signal
-  model -->|ports/edges typed by| signal
+  model -->|ports/wires typed by| signal
   model -->|nodes reference type-ids| modules
   engine -->|reads| model
   engine -->|"instantiates & runs"| modules
@@ -37,8 +37,8 @@ flowchart TB
 ## Component responsibilities
 
 - **Pipeline Model** — pure, serializable data: nodes (module instances + params), typed
-  ports, edges. "The patch."
-- **Signal & Ports** — `SignalKind` (`Sample | Event`), port descriptors, buffers. Edge
+  ports, wires. "The patch."
+- **Signal & Ports** — `SignalKind` (`Sample | Event`), port descriptors, buffers. Wire
   legality = matching kinds. See `04-signal-and-ports.md`.
 - **Module System + Registry** — every module implements the single `Module` trait and
   declares its ports as type metadata; a registry maps type-id → factory. Modules are
@@ -48,7 +48,7 @@ flowchart TB
   `09-module-contract.md`.
 - **Engine** — compiles a Pipeline into a runnable form; drives one tick per output buffer,
   evaluates in dependency order, applies feedback unit-delay, and drains timestamped input
-  events (see `07-execution-and-events.md`). Runs polyphonic voice groups (see
+  events (see `07-execution-and-events.md`). replicates per-voice regions for polyphony (see
   `08-polyphony.md`) and exposes **signal taps** (see `06-signal-observation.md`).
   Processing strategy is **deferred** (see `05-processing-model.md`).
 - **I/O Backends** — traits over audio in/out, MIDI, HID. Concrete impls (cpal/midir/…)

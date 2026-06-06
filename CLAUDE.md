@@ -30,8 +30,9 @@ All design lives in `docs/architecture/` (Markdown with inline Mermaid; GitHub r
 - `05-processing-model.md` — the deferred block-vs-sample processing decision
 - `06-signal-observation.md` — UI signal taps (debug), not graph modules
 - `07-execution-and-events.md` — one clock (output-driven tick), async input draining
-- `08-polyphony.md` — voices via Poly group (structural replication)
+- `08-polyphony.md` — implicit per-voice replication (topological)
 - `09-module-contract.md` — Module trait, ports vs params, dynamic ports, lifecycle
+- `10-pipeline-model.md` — patch data model, prefabs, YAML serialization
 
 ## Engineering requirements
 
@@ -49,8 +50,6 @@ Hard constraints on the sound engine implementation:
 Not yet decided. When one is resolved, document it in the relevant `docs/` file and remove
 it here.
 
-- **Patch serialization format** — serde target (JSON / RON / binary). The same format is
-  reused as the network push payload.
 - **Audio / MIDI / HID backend crates** — e.g. cpal / midir, behind I/O traits so headless
   and offline work without hardware.
 - **LAN discovery + transport** — mDNS? UDP beacon? TCP vs QUIC for push. Discovery + push
