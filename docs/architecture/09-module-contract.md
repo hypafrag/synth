@@ -15,6 +15,7 @@ A module is split in two:
 
 ```rust
 pub enum SignalKind { Sample, Event }
+pub enum Tail { Active, Done }   // still producing output that keeps a voice alive?
 
 pub struct PortDesc {
     pub name: &'static str,
@@ -53,7 +54,7 @@ pub trait Module: Send {
     fn prepare(&mut self, cfg: &PrepareCfg);             // sample rate + max block; ALLOCATE here
     fn reset(&mut self);                                  // clear phase / filter memory
     fn set_param(&mut self, id: ParamId, v: ParamValue); // value params only
-    fn process(&mut self, io: &mut ProcessIo);           // the deferred slot (see 05-processing-model.md)
+    fn process(&mut self, io: &mut ProcessIo) -> Tail;   // per-tick work + liveness (deferred; see 05-processing-model.md)
 }
 ```
 
@@ -108,6 +109,11 @@ This single rule covers every variable-shape module — there is no separate mec
   a tick is a block or a single sample) is deliberately deferred — see
   `05-processing-model.md`. Modules are polyphony-unaware; the engine replicates them per
   voice where polyphony applies (`08-polyphony.md`).
+- **Liveness.** Each tick `process` reports `Tail::Active` while the module still has output
+  that must keep its voice alive (an envelope from note-on through the end of its release; a
+  reverb until its tail decays), or `Tail::Done` otherwise — the default for stateless
+  modules. The engine frees a voice once it is released and no module reports `Tail::Active`
+  (`08-polyphony.md`).
 - The **engine** wraps each `process` call in nanosecond profiling instrumentation — modules
   do not add their own timers.
 

@@ -50,11 +50,68 @@ single held key runs it once — monophony is just the one-voice case, with no s
 
 ## Voice lifecycle
 
-- A note-on **creates** a voice (no slot assignment, no stealing by design).
-- A note-off releases it; the voice keeps running until its output tail is silent (a gated raw
-  sine ends at once; a voice with an envelope rings out), then the engine reclaims it.
-- Under extreme load the engine may shed voices to protect the audio thread, but that is a
-  runtime safeguard, not a configured limit.
+A voice is **alive while it is held, or while any module in it still reports an active tail**:
+
+- A **note-on** creates a voice (held); no slot assignment, no stealing by design.
+- A **note-off** marks the voice released (its `gate` goes low) but does **not** free it.
+- Each tick every module reports whether it is **still producing a tail**
+  (`09-module-contract.md`). Most modules report *done*; tail modules — envelopes, delays,
+  reverbs — report *active* while they still have residual to emit.
+- The engine **frees the voice once it is released and no module reports an active tail**.
+
+This needs no silence guessing: the tail authority states exactly when it is finished, which
+is precise for an envelope and robust for a decaying reverb. Under extreme load the engine may
+shed voices to protect the audio thread, but that is a runtime safeguard, not a configured
+limit.
+
+### Worked example: ADSR envelope
+
+An `ADSREnvelope` takes a `gate` `Sample` (plus `attack_duration`, `attack_level`,
+`decay_duration`, `sustain_level`, `release_duration` as `Sample` inputs) and outputs an
+envelope `Sample`, used to modulate amplitude through a multiply (a VCA):
+
+- A **rising** `gate` edge starts attack, decay, then holds sustain; the envelope reports its
+  tail **active**.
+- A **falling** `gate` edge (note-off) starts the release ramp from the current level to 0
+  over `release_duration`; the envelope still reports **active**, so the engine keeps
+  processing the whole voice and the release residual flows through the VCA to the mix.
+- When the release reaches 0 the envelope reports **done**; with the voice released and no
+  other tail active, the engine frees it.
+
+The downstream VCA and audio output never decide to "keep pulling" — the engine keeps the
+voice scheduled while it is alive, so the residual is produced naturally.
+
+```mermaid
+sequenceDiagram
+    participant Drv as Audio driver
+    participant Eng as Engine (voice manager)
+    participant Kbd as MidiKeyboard
+    participant Env as ADSREnvelope
+    participant Out as AudioOutput
+
+    Kbd->>Eng: note-on, create voice (held)
+    loop ticks while held
+        Drv->>Eng: fill buffer
+        Eng->>Env: process (gate high)
+        Env-->>Eng: out = attack/decay/sustain, tail active
+        Eng->>Out: process (voice summed in)
+    end
+
+    Kbd->>Eng: note-off, mark voice released (gate low)
+    Note over Env: falling gate begins the release ramp
+    loop ticks during release
+        Drv->>Eng: fill buffer
+        Eng->>Env: process (gate low)
+        Env-->>Eng: out = release ramp, tail active
+        Eng->>Out: process (residual still summed in)
+    end
+
+    Drv->>Eng: fill buffer
+    Eng->>Env: process
+    Env-->>Eng: out = 0, tail done
+    Note over Eng: released and no tail active, free voice
+    Eng->>Out: process (voice no longer contributes)
+```
 
 ## Consistency with the rest of the design
 
