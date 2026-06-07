@@ -31,7 +31,8 @@ fn process(&mut self, ctx: &mut ProcessCtx) -> Tail;
   engine requirement.
 - **Per-sample control is still exact.** A module iterates the block internally, so a
   frequency or amplitude signal controls the output sample-by-sample (e.g. the sine generator
-  computes each sample's phase from `ctx.time` and that sample's `frequency`).
+  accumulates phase per sample from that sample's `frequency`, which integrates frequency over
+  time so modulation/FM is correct).
 - Pure **sample-by-sample dispatch** (one call per sample) is rejected: per-call overhead and
   no room to vectorize. The block contract can use a block size of 1 when sample-accurate
   behavior is required, at the cost of that overhead.
