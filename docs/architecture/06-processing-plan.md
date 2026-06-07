@@ -1,0 +1,149 @@
+# Processing plan (single-buffer layout)
+
+The runtime form of a patch: **one contiguous buffer** holding the whole graph's processing
+plan — every module's state, every module's output buffers, and the schedule itself, in
+processing order. The audio callback just walks this buffer front-to-back; all
+ordering/planning/allocation happens **before** the callback.
+
+This is an in-memory, process-local layout — **not** a persisted or transmitted format (that
+is the YAML patch, `11-pipeline-model.md`). It is native-endian, uses native `f32`, and is
+rebuilt from the patch at load. Offsets and a function table (below) make it relocatable
+within this process; it is never written to disk.
+
+Key properties:
+
+- **No allocation in the callback.** The buffer is built/grown off the audio thread.
+- **No per-tick scheduling.** Walk order *is* the schedule (topological: a module's inputs
+  always point *backwards* to already-processed modules).
+- **Stable when unchanged.** If the graph isn't edited and no new voice slot is needed, the
+  buffer is never relaid out — only state structs / output buffers mutate, and skip fields
+  toggle. Reallocation happens only when active voices exceed the previous maximum.
+- **References are offsets, dispatch is an index** (see rationale at top).
+
+## Buffer layout
+
+```
+[ Header ]
+[ ModuleRecord ] [ ModuleRecord ] … [ terminator ]
+```
+
+### Header (at offset 0)
+
+| field | type | meaning |
+|-------|------|---------|
+| `block_size` | `u32` | samples per output buffer (frames per tick) |
+
+Records begin at the first `RECORD_ALIGN`-aligned offset after the header.
+
+### ModuleRecord
+
+Fields in order (all multi-byte values native-endian; `STATE_ALIGN`/`BUF_ALIGN` below):
+
+| field | type | meaning |
+|-------|------|---------|
+| `skip` | `u32` | `0` = active (process, advance sequentially); `0xFFFF_FFFF` = **terminator** (end of plan); else = **byte offset of the next record to run** (this region is a disabled voice — jump over it) |
+| `fn_index` | `u32` | index into the engine's function table → this module's `process` fn |
+| `state_size` | `u32` | bytes of state |
+| `num_inputs` | `u32` | number of input source references |
+| `num_outputs` | `u32` | number of output buffers |
+| *(pad)* | | to `STATE_ALIGN` |
+| `state` | `state_size` bytes | the module's POD state struct |
+| *(pad)* | | to 4 |
+| `inputs` | `num_inputs × u32` | each = byte offset of an upstream **output buffer** in this same buffer (or the shared zero-buffer offset if unconnected). Always points *backwards*. |
+| *(pad)* | | to `BUF_ALIGN` |
+| `outputs` | `num_outputs × (block_size × f32)` | this module's output buffers, contiguous; downstream `inputs` point here |
+| *(pad)* | | to `RECORD_ALIGN` |
+
+Alignment: `STATE_ALIGN` = 16 (covers any module state). Output buffers and the record stride
+use `BUF_ALIGN` = 64 — a cache line, which also satisfies SIMD up to AVX-512 and keeps adjacent
+modules' buffers off each other's cache lines (no false sharing). Each output buffer is thus
+64-byte-aligned and `block_size` `f32`s long, ready for aligned SIMD loads/stores. A record's
+full size is computable from its five header words + `block_size`, so the walker advances an
+active record without a stored "next" field.
+
+## Walk (the audio callback)
+
+```text
+offset = records_start
+loop {
+    skip = u32 @ offset
+    if skip == 0xFFFF_FFFF { break }              // terminator
+    if skip != 0 { offset = skip; continue }      // disabled voice — jump over it
+    // active record: resolve regions (pointer arithmetic, no allocation) and dispatch
+    rec = parse_header(offset)
+    fn  = fn_table[rec.fn_index]
+    fn(base, ctx, rec.state, rec.inputs, rec.outputs)   // ctx carries sample_rate + time
+    offset = align(rec.outputs_end, RECORD_ALIGN)  // advance sequentially
+}
+```
+
+Each `process` fn reinterprets its `state` bytes as its own struct, reads each input offset
+as a `&[f32; block_size]`, and writes its output buffers — all by offset arithmetic from
+`base`, so the walk allocates nothing. Inputs resolve to already-written buffers because the
+records are in topological order.
+
+## Voices in the buffer
+
+A voice = a contiguous run of records (its subgraph's modules). The buffer is laid out as:
+shared/mono records first, then a block of **voice slots** (each slot = one copy of the
+per-voice records), then collapse records (e.g. `audio_output`) last so their inputs — the
+voice slots' outputs — are already computed.
+
+- **Disable a voice (note-off finished):** set the slot's first record's `skip` to the offset
+  *after* the slot — the walker jumps the whole slot in O(1). Zero the slot's collapse-feeding
+  output buffer so the (still-summing) collapse adds 0 for it. The records aren't relaid out.
+- **Spawn a voice (note-on):** take a free slot, clear its first `skip` to `0`, init its state
+  structs (memset/default). No relayout, no registry, no `Box`.
+- **Grow (active voices exceed the previous maximum):** allocate a larger buffer off the audio
+  thread with more slots, copy/rebuild, and swap it in atomically. The only relayout case.
+
+Collapsing inputs (a per-input-port property) sum the voice slots feeding them; because
+offsets point at fixed slot output buffers and disabled slots hold zeros, the collapse reads a
+fixed input list regardless of how many voices are active.
+
+A voice's region may itself contain a poly source, so a voice can include other voices — but
+that nesting is just slots within slots. The "voice hierarchy" is a **mental model**; there is
+no separate tree structure. It falls out of slot layout, offsets, and collapse input lists.
+
+## Output to the audio queue
+
+The `audio_output` sink owns no plan output buffers; its `process` writes the **audio-queue
+(device) buffer** handed in via `ctx`. Plan buffers are **planar mono** (one per channel); the
+device buffer is **interleaved**. So the sink copies its single channel buffer in for mono, or
+**interleaves** its per-channel buffers in for multichannel (a strided write).
+
+This write is **not free**: it is O(`frames` × `channels`) every callback and counts against
+the per-tick budget, and for more than one channel it cannot be a flat `memcpy` (planar →
+interleaved). SIMD-aligned output buffers let the copy/interleave use aligned loads; the
+device buffer's alignment is whatever the host provides.
+
+## External metadata (kept by the engine, outside the buffer)
+
+The buffer is self-describing for *walking*, but managing it needs side structures:
+
+- **Function table** — `index → process fn`, built at engine init from the registry
+  (`10-module-contract.md`). The registry is used **here, at build time only** — never to
+  spawn voices.
+- **`block_size`**, and the per-tick `sample_rate` + `time` passed as `ctx`
+  (`05-processing-model.md`, `08-execution-and-events.md`).
+- **Voice/slot table** — for each slot: its first-record offset, the skip-target to disable it,
+  the output-buffer offsets to zero on disable, and free/active state. Plus the current active
+  count and the max-ever count (drives the grow decision).
+- **Node/voice → offset map** — so graph edits and voice toggles can find what to change.
+
+## Rust representation notes
+
+- The plan is a `Box<[u8]>` (or aligned alloc). Walking and reinterpreting regions is `unsafe`
+  by nature; it is encapsulated behind a safe cursor API that hands each `process` fn typed
+  slices (`&mut State`, `&[f32]`, `&mut [f32]`). The unsafe lives only in offset→slice
+  resolution, with the alignment guarantees above.
+- `process` fns are ordinary monomorphic Rust functions registered into the function table —
+  no trait objects in the hot path, one indirect call (table lookup) per module per block.
+- A module's *behavior* (the `process` fn + its descriptor) is separate from its *state* (the
+  POD struct living in the buffer). This is the split that makes voices cheap.
+
+## Open design points
+
+- **Variable-size state** (a delay line's ring buffer): keep only a small handle in the record
+  and allocate the large buffer at spawn (off-RT), or reserve it inline in the slot.
+- **`process` fn signature** — exactly what the cursor passes, kept allocation-free.

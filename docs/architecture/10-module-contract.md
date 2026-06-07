@@ -3,15 +3,18 @@
 What a module is and how it plugs into the engine. Builds on the signal/port model
 (`04-signal-and-ports.md`).
 
-## Two layers
+## Behavior and state
 
-A module is split in two:
+A module is split into **behavior** (stateless, shared) and **state** (per voice):
 
-- **Module type** — static, introspectable. The registry holds it so the UI can enumerate
-  modules and their ports/params *without instantiating anything*. It produces a
-  `ModuleDesc` and constructs instances.
-- **Module instance** — the stateful object the engine runs (phase, filter memory, open
-  device handles).
+- **Module type** — static, introspectable, registered once at build time. Holds the
+  descriptor (`ModuleDesc`: ports + params), the **state layout** (size/alignment + how to
+  initialize it), and the **process function**. The UI enumerates modules and their
+  ports/params from the descriptor *without instantiating anything*; the registry maps
+  `type_id` → this (build time only).
+- **Module state** — a POD struct living in the processing-plan buffer
+  (`06-processing-plan.md`), one per voice, initialized when a voice spawns. There is no boxed
+  per-node object.
 
 ```rust
 pub enum SignalKind { Sample, Event }
@@ -20,7 +23,8 @@ pub enum Tail { Active, Done }   // still producing output that keeps a voice al
 pub struct PortDesc {
     pub name: &'static str,
     pub kind: SignalKind,
-    pub default: f32,   // Sample inputs: author-defined value read when unconnected; else ignored
+    pub default: f32,            // Sample inputs: value read when unconnected
+    pub collapses_voices: bool,  // input ports only: sum the voices feeding this port to mono
 }
 
 pub enum ParamKind {
@@ -45,20 +49,22 @@ pub struct ModuleDesc {
     pub params:  Vec<ParamDesc>,
 }
 
+// A module type bundles a descriptor, a POD per-voice state, and stateless behavior.
+// Implemented once per module type; registered at build time. No trait objects, no Box.
 pub trait ModuleType {
-    fn describe(params: &ParamValues) -> ModuleDesc where Self: Sized;
-    fn create(params: &ParamValues) -> Box<dyn Module> where Self: Sized;
-}
+    type State;  // POD, lives in the plan buffer (06-processing-plan.md)
 
-pub trait Module: Send {
-    fn prepare(&mut self, cfg: &PrepareCfg) {}           // sample rate + max block; ALLOCATE here. default no-op
-    fn reset(&mut self) {}                                // clear phase / filter memory. default no-op
-    fn set_param(&mut self, id: ParamId, v: ParamValue); // value params only
-    fn process(&mut self, ctx: &mut ProcessCtx) -> Tail; // per-tick work + liveness; ProcessCtx see 05-processing-model.md
+    fn describe(params: &ParamValues) -> ModuleDesc;
+    fn init_state(params: &ParamValues) -> Self::State;                  // at voice spawn (off-RT)
+    fn set_param(state: &mut Self::State, id: ParamId, v: ParamValue);   // value params
+    fn process(state: &mut Self::State, ctx: &mut ProcessCtx) -> Tail;   // hot path
 }
 ```
 
-`Send`, not `Sync`: a module is built anywhere, then owned and run by one audio thread.
+The engine monomorphizes each type's `process` / `init_state` into the function table
+(`06-processing-plan.md`), erasing `State` to bytes in the plan buffer. State is `Send` (built
+off the audio thread, then read/written by it); behavior is a plain function — no boxed object
+to move.
 
 ## Ports, inputs, and params
 
@@ -86,7 +92,8 @@ ports = describe(params)
 This single rule covers every variable-shape module — there is no separate mechanism for
 "dynamic ports." Params come in two flavors:
 
-- **Value param** — applied to the live instance via `set_param`; no topology change.
+- **Value param** — applied to each voice's state via `set_param` (off the audio thread or at
+  a tick boundary); no topology change.
 - **Structural param** (`structural: true`) — `describe` reads it to shape ports, so editing
   it reshapes the node's ports.
 
@@ -102,18 +109,18 @@ This single rule covers every variable-shape module — there is no separate mec
 
 ## Lifecycle & real-time safety
 
-- **`prepare`** receives the sample rate and maximum block size; all allocation and buffer
-  sizing happens here so that **`process` never allocates or locks** — required for the
-  audio thread.
-- **`process`** is the per-tick work. It receives a `ProcessCtx` — a block of `frames`
-  samples plus the sample rate and (voice-local) time, with input/output buffers per port
-  (see `05-processing-model.md`). Modules are polyphony-unaware; the engine replicates them
-  per voice where polyphony applies (`08-polyphony.md`).
+- **Spawn (off the audio thread).** A voice's state is created with `init_state` and written
+  into its plan slot (`06-processing-plan.md`); any large/variable buffer (a delay line) is
+  allocated here, never in `process`.
+- **`process`** is the per-tick work over external state + a `ProcessCtx` (a block of `frames`
+  samples plus sample rate and voice-local time, with input/output buffers per port; see
+  `05-processing-model.md`). It must not allocate or lock. Modules are polyphony-unaware — the
+  engine runs one state per voice (`09-polyphony.md`).
 - **Liveness.** Each tick `process` reports `Tail::Active` while the module still has output
   that must keep its voice alive (an envelope from note-on through the end of its release; a
   reverb until its tail decays), or `Tail::Done` otherwise — the default for stateless
   modules. The engine frees a voice once it is released and no module reports `Tail::Active`
-  (`08-polyphony.md`).
+  (`09-polyphony.md`).
 - The **engine** wraps each `process` call in nanosecond profiling instrumentation — modules
   do not add their own timers.
 
@@ -130,10 +137,10 @@ keyboard's learned control map.
    outputs (note, gate, pitch-bend). `describe` emits one `Sample` output per mapped control.
 2. While running, the instance publishes **discovery hints** ("saw CC#74") on an out-of-band,
    lock-free channel — the same real-time-safe handoff as observation taps
-   (`06-signal-observation.md`). A hint is not a port and not a param change.
+   (`07-signal-observation.md`). A hint is not a port and not a param change.
 3. The UI's learn action reads the next hint and **appends it to `mapped_controls`**.
 4. That structural edit makes the host re-run `describe`; the engine **prepares the updated
-   node off the audio thread and splices it in at a tick boundary** (`07-execution-and-events.md`).
+   node off the audio thread and splices it in at a tick boundary** (`08-execution-and-events.md`).
    The new output appears, **inert until wired** — existing nodes and wires are untouched.
 5. `mapped_controls` serializes with the node, so the mapping is restored on load.
 

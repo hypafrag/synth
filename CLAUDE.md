@@ -12,11 +12,14 @@
 ## Project status & code-vs-docs conflicts
 
 Documentation still runs **ahead of implementation** — treat the docs as the target design.
-Built so far: patch YAML model + parsing; block-based engine (registry, topological schedule,
-buffers, per-block tick with `time`); modules `const_generator`, `sine_generator`,
-`audio_output`; cpal real-time output; CLI `run` and `render`. Not built yet: typed
-ports/`Event` handling, dynamic ports, prefab flattening, voice replication, most modules,
-MIDI/HID, networking, UI.
+Built so far: patch YAML model + parsing (incl. `dB` levels); block-based engine (registry,
+topological schedule, `Vec<Vec<f32>>` buffer pool, `Box<dyn Module>` per node, per-block tick
+with `time`); modules `const_generator`, `sine_generator`, `range`, `audio_output`; cpal
+real-time output; offline WAV render; CLI `run` / `render` (WAV) / `graph`. Not built yet:
+the single-buffer processing plan (`11-processing-plan.md`, which replaces the current
+pool/`Box<dyn Module>` model and the trait in `09`), voice replication / polyphony, typed
+ports/`Event` handling, dynamic ports, prefab flattening, most modules, MIDI/HID, networking,
+UI.
 
 When writing or changing code and you find the documentation **conflicts with the existing
 implementation**, do not silently pick a side. Stop and discuss with me how to resolve it —
@@ -30,12 +33,13 @@ All design lives in `docs/architecture/` (Markdown with inline Mermaid; GitHub r
 - `02-repo-structure.md` — multi-repo layout, submodules, crate wiring, onboarding
 - `03-library-components.md` — internal components of synth-core
 - `04-signal-and-ports.md` — signal kinds, ports, connection rules
-- `05-processing-model.md` — block-based processing; the `ProcessCtx` contract
-- `06-signal-observation.md` — UI signal taps (debug), not graph modules
-- `07-execution-and-events.md` — one clock (output-driven tick), async input draining
-- `08-polyphony.md` — implicit per-voice replication (topological)
-- `09-module-contract.md` — Module trait, ports vs params, dynamic ports, lifecycle
-- `10-pipeline-model.md` — patch data model, prefabs, YAML serialization
+- `05-processing-model.md` — block-based processing; the process contract
+- `06-processing-plan.md` — single-buffer runtime layout (states + buffers + schedule)
+- `07-signal-observation.md` — UI signal taps (debug), not graph modules
+- `08-execution-and-events.md` — one clock (output-driven tick), async input draining
+- `09-polyphony.md` — implicit per-voice replication (topological)
+- `10-module-contract.md` — module behavior/state split, ports vs params, dynamic ports, lifecycle
+- `11-pipeline-model.md` — patch data model, prefabs, YAML serialization
 
 ## Engineering requirements
 
@@ -73,6 +77,10 @@ it here.
 - **Shell commands use relative paths**, not absolute — run from the working directory and
   reference files relatively.
 - **The user handles commits.** Commit/push only when explicitly asked; don't flag or nag
-  about uncommitted state.
+  about uncommitted state. When asked to **"commit and push"**: just `git add -A` in every
+  affected repo (submodules first, then the dev repo to bump pointers), commit with a message
+  derived from the conversation, and push. Do not waste tokens reading diffs/changesets,
+  selectively staging, or making judgment calls about what to include — if selectivity is
+  needed, the user will do it.
 - Optional local diagram preview: `mmdc -i docs/architecture/<file>.md -o /tmp/out.md`
   (needs headless Chrome; not needed for GitHub rendering).

@@ -9,17 +9,17 @@ over the LAN (`01-system-overview.md`).
 A patch is a graph of **nodes** and **wires**, plus optional reusable **prefabs**:
 
 - **Node** — one module instance: a stable `id`, the module `type`, and its **param values**.
-  The `type` names either a built-in module (`09-module-contract.md`) or a **prefab** (see
+  The `type` names either a built-in module (`10-module-contract.md`) or a **prefab** (see
   *Prefabs*). Constants are never stored on inputs; to feed a constant into a `Sample` input,
   wire a `ConstGenerator`. Editor layout is kept out of the node (see *Visual layout*).
 - **Wire** — connects one output port to one input port: `(node, out-port) → (node, in-port)`.
   Ports are referenced by name; the port set of a node is `describe(params)`
-  (`09-module-contract.md`). Each input port takes at most one wire (`04-signal-and-ports.md`).
+  (`10-module-contract.md`). Each input port takes at most one wire (`04-signal-and-ports.md`).
 - **Prefab** — a named, reusable subgraph instantiable like a module (see *Prefabs*).
 
 Stored: prefabs, nodes, wires, params, and (optionally) editor layout. Not stored: engine-internal
 state (compiled schedules, buffers) and runtime-only UI state such as observation taps
-(`06-signal-observation.md`).
+(`07-signal-observation.md`).
 
 ## Serialization: YAML
 
@@ -90,7 +90,7 @@ A prefab has:
 Instantiating a prefab (`type: <name>`) yields a node whose ports are the exposed names. The
 engine **flattens** each instance into its internal nodes/wires at load (namespacing internal
 ids per instance), so the executed graph stays flat — prefabs are an authoring/reuse layer,
-not a runtime construct, and they compose with topological polyphony (`08-polyphony.md`) for
+not a runtime construct, and they compose with topological polyphony (`09-polyphony.md`) for
 free. A prefab may instantiate other prefabs, but not itself.
 
 ```yaml
@@ -128,7 +128,7 @@ layout:
 ```
 
 Wiring the keyboard's polyphonic outputs into `v1` runs the whole `voice` prefab once per held
-note (`08-polyphony.md`) — reuse and polyphony compose with no special construct. A prefab may
+note (`09-polyphony.md`) — reuse and polyphony compose with no special construct. A prefab may
 carry its own `layout` for editing its internals (omitted above).
 
 ## Evolution

@@ -29,15 +29,17 @@ flowchart LR
 
 ## Per-tick evaluation
 
-Within a tick the Engine evaluates nodes in **dependency order**, each node computed **once**
-and its output cached for this tick. Consequences:
+A tick walks the precompiled **processing plan** — a single buffer of module records in
+**dependency order** (`06-processing-plan.md`). There is no per-tick scheduling: the order is
+baked in, each module runs **once**, and its output buffers live in the plan. Consequences:
 
-- **Fan-out is cheap.** A producer feeding many inputs is computed once; consumers read the
-  cached output.
+- **Fan-out is cheap.** A producer is computed once into its output buffer; consumers reference
+  it by offset.
 - **Feedback wires** read the *previous* tick's value via a unit delay, so a cyclic graph is
   still computable in one pass (see `04-signal-and-ports.md`).
 
-The audio-output node is simply where the schedule ends; it is not a special "puller".
+The audio-output record is simply where the walk ends (it writes the device buffer); it is not
+a special "puller".
 
 ## Asynchronous input
 
@@ -46,7 +48,7 @@ timeline. Instead:
 
 1. The device's OS thread delivers messages asynchronously. The input module (e.g.
    `MidiInput`) pushes each one into a **lock-free, timestamped queue** (the same
-   real-time-safe handoff used by observation taps, see `06-signal-observation.md`).
+   real-time-safe handoff used by observation taps, see `07-signal-observation.md`).
 2. During each tick, when the schedule reaches the input module, it **drains the events
    whose timestamps fall within this block** and presents them as its `Event` output, each
    tagged with a **sample offset** inside the block.
@@ -63,65 +65,62 @@ The in-memory representation of `Event` ports is still to be defined (see
 
 ### Constant pure tone
 
-`ConstGenerator → SineGenerator.frequency`, `SineGenerator → AudioOutput`. The engine
-evaluates each node once in dependency order and caches its output for the tick.
+`ConstGenerator → SineGenerator.frequency`, `SineGenerator → AudioOutput`. The walk processes
+each record once in plan (dependency) order; each module writes its own output buffer in the
+plan and returns `Tail` (`06-processing-plan.md`).
 
 ```mermaid
 sequenceDiagram
     participant Drv as Audio driver
-    participant Eng as Engine
+    participant Eng as Engine (plan walk)
     participant Const as ConstGenerator
     participant Osc as SineGenerator
     participant Out as AudioOutput
 
     Drv->>Eng: fill buffer (N frames) — one tick
-    Note over Eng: evaluate nodes in dependency order,<br/>each once, output cached
-    Eng->>Const: process(io)
-    Const-->>Eng: out = 440, N frames
-    Eng->>Osc: process(io)
-    Note right of Osc: reads cached Const out as frequency,<br/>advances phase across N frames
-    Osc-->>Eng: out = sine, N frames
-    Eng->>Out: process(io)
-    Note right of Out: copies Osc out into ch0 and ch1 (fan-out)
-    Out-->>Eng: device buffer filled
+    Note over Eng: walk the processing plan,<br/>records in dependency order
+    Eng->>Const: process(state, ctx)
+    Note right of Const: writes its output buffer = 440
+    Const-->>Eng: Tail = Done
+    Eng->>Osc: process(state, ctx)
+    Note right of Osc: reads Const's buffer as frequency,<br/>writes sine into its output buffer
+    Osc-->>Eng: Tail = Done
+    Eng->>Out: process(state, ctx)
+    Note right of Out: copies/interleaves Osc's buffer into the device buffer
+    Out-->>Eng: Tail = Done
     Eng-->>Drv: buffer ready
 ```
 
 ### Keyboard input (polyphonic)
 
-`MidiKeyboard.pitch/gate → voice region (SineGenerator → VCA) → AudioOutput`. MIDI arrives
-asynchronously; the keyboard drains it per block, and the engine runs the voice region once
-per active note (`08-polyphony.md`), summing at the output.
+`MidiKeyboard.pitch/gate → voice slot (SineGenerator → VCA) → AudioOutput`. MIDI arrives
+asynchronously; the keyboard drains it per block, its note events enable/release **voice slots**
+in the plan, and the walk processes whatever slots are active, summing at the collapse
+(`06-processing-plan.md`, `09-polyphony.md`).
 
 ```mermaid
 sequenceDiagram
     participant Midi as MIDI thread
     participant Q as Event queue (lock-free)
     participant Drv as Audio driver
-    participant Eng as Engine
+    participant Eng as Engine (plan walk)
     participant Kbd as MidiKeyboard
-    participant Voice as voice region (Sine to VCA)
     participant Out as AudioOutput
 
     Note over Midi,Q: asynchronous — any time before the tick
     Midi->>Q: note-on(60), note-on(64)
 
     Drv->>Eng: fill buffer (N frames) — one tick
-    Eng->>Kbd: process(io)
+    Eng->>Kbd: process(state, ctx)
     Kbd->>Q: drain events within this block
     Q-->>Kbd: note-on(60)@offset, note-on(64)@offset
-    Note over Kbd: one voice per held note,<br/>emit per-voice pitch and gate
-    Kbd-->>Eng: active voices = [v60, v64]
-
-    loop each active voice
-        Eng->>Voice: process(io) with this voice's pitch and gate
-        Note right of Voice: own phase and envelope per voice
-        Voice-->>Eng: voice out, N frames
+    Note over Kbd: note-on enables a voice slot (init state),<br/>note-off releases one — slots in the plan, not a per-tick list
+    loop each active voice slot, in plan order
+        Note over Eng: process the slot's records (osc, vca, …),<br/>each with its own state
     end
-
-    Eng->>Out: process(io)
-    Note right of Out: sum all voice outputs into ch0 and ch1
-    Out-->>Eng: device buffer filled
+    Eng->>Out: process(state, ctx)
+    Note right of Out: sum the active voice slots,<br/>interleave into the device buffer
+    Out-->>Eng: Tail = Done
     Eng-->>Drv: buffer ready
 ```
 

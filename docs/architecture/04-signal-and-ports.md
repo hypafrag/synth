@@ -24,7 +24,7 @@ tremolo). The patch decides a signal's role; the type system never separates "au
 >
 > Signal inspection (scopes/meters/spectra) is a UI-only concern that observes ports
 > out-of-band, deliberately outside the graph and the signal-kind model. See
-> `06-signal-observation.md`.
+> `07-signal-observation.md`.
 
 ## Ports
 

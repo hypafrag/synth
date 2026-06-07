@@ -55,7 +55,7 @@ A voice is **alive while it is held, or while any module in it still reports an 
 - A **note-on** creates a voice (held); no slot assignment, no stealing by design.
 - A **note-off** marks the voice released (its `gate` goes low) but does **not** free it.
 - Each tick every module reports whether it is **still producing a tail**
-  (`09-module-contract.md`). Most modules report *done*; tail modules — envelopes, delays,
+  (`10-module-contract.md`). Most modules report *done*; tail modules — envelopes, delays,
   reverbs — report *active* while they still have residual to emit.
 - The engine **frees the voice once it is released and no module reports an active tail**.
 
@@ -115,7 +115,11 @@ sequenceDiagram
 
 ## Consistency with the rest of the design
 
-Modules remain polyphony-unaware (`09-module-contract.md`) — a generator is always one
+Modules remain polyphony-unaware (`10-module-contract.md`) — a generator is always one
 voice and never knows it is replicated. Signals remain mono (`04-signal-and-ports.md`); a
 "polyphonic signal" is simply the engine running mono signals once per voice, not a new signal
 kind or a channel count.
+
+At runtime a voice is a **slot** in the processing plan (`06-processing-plan.md`): spawning
+clears the slot's skip field and initializes its state, freeing sets the skip field, and
+collapsing inputs sum the slots.

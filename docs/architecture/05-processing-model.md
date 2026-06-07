@@ -1,8 +1,8 @@
 # Processing model
 
 The engine processes audio in **blocks**: one tick computes `frames` samples for every node.
-A module's `process` receives a `ProcessCtx` and loops sample-by-sample internally where it
-needs to (e.g. per-sample frequency control, or feedback).
+A module's `process` operates on its **externally-owned state** plus a `ProcessCtx`, and loops
+sample-by-sample internally where it needs to (e.g. per-sample frequency control, or feedback).
 
 ## The contract
 
@@ -15,14 +15,19 @@ pub struct ProcessCtx<'a> {
     pub outputs: &'a mut [&'a mut [f32]], // by output-port index
 }
 
-fn process(&mut self, ctx: &mut ProcessCtx) -> Tail;
+// Behavior is a free function over the module's state — not a method on a boxed object. The
+// engine resolves inputs/outputs and dispatches via a function table (see 06-processing-plan.md).
+fn process(state: &mut State, ctx: &mut ProcessCtx) -> Tail;
 ```
 
 - A `Sample` buffer holds `ctx.frames` values. (Event ports will extend `ProcessCtx`; not
   built yet.)
 - `sample_rate` and `time` come from the engine each tick — a module does not store them.
+- **State lives outside the module**, in the processing-plan buffer (`06-processing-plan.md`):
+  a POD struct, initialized when a voice spawns (off the audio thread). There is no per-node
+  boxed object.
 - Feedback wires take a one-block unit delay.
-- `process` must not allocate or lock; allocation happens in `prepare`.
+- `process` must not allocate or lock.
 
 ## Why block-based
 

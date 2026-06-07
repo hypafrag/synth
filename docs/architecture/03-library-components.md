@@ -40,17 +40,16 @@ flowchart TB
   ports, wires. "The patch."
 - **Signal & Ports** — `SignalKind` (`Sample | Event`), port descriptors, buffers. Wire
   legality = matching kinds. See `04-signal-and-ports.md`.
-- **Module System + Registry** — every module implements the single `Module` trait and
-  declares its ports as type metadata; a registry maps type-id → factory. Modules are
-  **registered statically and compiled into the binary**, so adding or removing one is a
-  source change and a rebuild. The trait can use idiomatic Rust freely (in-process, no FFI
-  boundary). Built-ins: generators, filters, audio I/O, MIDI/HID, mixer. See
-  `09-module-contract.md`.
-- **Engine** — compiles a Pipeline into a runnable form; drives one tick per output buffer,
-  evaluates in dependency order, applies feedback unit-delay, and drains timestamped input
-  events (see `07-execution-and-events.md`). replicates per-voice regions for polyphony (see
-  `08-polyphony.md`) and exposes **signal taps** (see `06-signal-observation.md`).
-  Processes audio in blocks (see `05-processing-model.md`).
+- **Module System + Registry** — a module is a descriptor (ports + params) + a POD per-voice
+  state + a stateless `process` fn (`10-module-contract.md`); a registry maps type-id → that,
+  **at build time only**. Modules are **registered statically and compiled into the binary**,
+  so adding or removing one is a source change and a rebuild (in-process, no FFI boundary).
+  Built-ins: generators, filters, audio I/O, MIDI/HID, mixer.
+- **Engine** — compiles the patch into the single-buffer **processing plan**
+  (`06-processing-plan.md`) and walks it each tick: dependency order, feedback unit-delay,
+  per-voice slots (`09-polyphony.md`), draining timestamped input events
+  (`08-execution-and-events.md`). Also exposes **signal taps** (`07-signal-observation.md`).
+  Processes audio in blocks (`05-processing-model.md`).
 - **I/O Backends** — traits over audio in/out, MIDI, HID. Concrete impls (cpal/midir/…)
   are swappable; offline/headless use no-hardware impls.
 - **Persistence** — serde load/save of the Pipeline Model. Same format reused as the
@@ -59,4 +58,4 @@ flowchart TB
 - **Signal observation (tap)** — the Engine can expose any output port's live signal to an
   observer via a non-invasive, lock-free read-only tap. **Not a graph module and not
   serialized** into the patch; it exists only at runtime and is consumed by the UI for
-  debug scopes/meters/spectra. See `06-signal-observation.md`.
+  debug scopes/meters/spectra. See `07-signal-observation.md`.
