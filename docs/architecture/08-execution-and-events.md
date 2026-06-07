@@ -95,8 +95,8 @@ sequenceDiagram
 
 `MidiKeyboard.pitch/gate → voice slot (SineGenerator → VCA) → AudioOutput`. MIDI arrives
 asynchronously; the keyboard drains it per block, its note events enable/release **voice slots**
-in the plan, and the walk processes whatever slots are active, summing at the collapse
-(`06-processing-plan.md`, `09-polyphony.md`).
+in the plan, and the walk processes whatever slots are active; the engine sums them at the
+output (`06-processing-plan.md`, `09-polyphony.md`).
 
 ```mermaid
 sequenceDiagram

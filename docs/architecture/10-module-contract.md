@@ -24,7 +24,6 @@ pub struct PortDesc {
     pub name: &'static str,
     pub kind: SignalKind,
     pub default: f32,            // Sample inputs: value read when unconnected
-    pub collapses_voices: bool,  // input ports only: sum the voices feeding this port to mono
 }
 
 pub enum ParamKind {

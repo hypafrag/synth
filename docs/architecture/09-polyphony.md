@@ -12,8 +12,11 @@ polyphonic source once per active voice.
   polyphonic signal (directly or transitively from a poly source); a module whose inputs are
   all monophonic is **shared** and runs once. A mono signal feeding a per-voice module is
   **broadcast** to every voice.
-- **Polyphony collapses at a sum.** A `Mixer` (or the audio output) takes a polyphonic input
-  and produces a single mixed mono output — that is where voices recombine.
+- **Voices are summed once, at the output.** There is no in-graph collapse: everything
+  downstream of a source is per-voice all the way to the sink, and the engine sums the active
+  voices when it writes the device buffer (`06-processing-plan.md`) — or routes them per-voice
+  to the audio API where that is wanted. (A future explicit *voice-sum* module could collapse
+  mid-graph for shared post-mix effects.)
 - **Each voice has independent state** (its own phase, envelope, filter memory). That is why
   two notes held at once sit at different points in their waveforms/envelopes.
 - **Voices are dynamic and unbounded.** One is created per active note and released when its
@@ -21,7 +24,10 @@ polyphonic source once per active voice.
   available CPU).
 
 The patch stays a flat, ordinary graph. The engine infers the per-voice region from
-connectivity — nothing in the file marks it.
+connectivity — nothing in the file marks it. At build time it does two traversals: **upstream**
+from the audio output's inputs (the live subgraph that contributes to output), and
+**downstream** from each source's outputs (the per-voice region). Live ∩ downstream-of-a-source
+= per-voice; live but not downstream of any source = shared (run once, broadcast into voices).
 
 ```mermaid
 flowchart LR
@@ -121,5 +127,5 @@ voice and never knows it is replicated. Signals remain mono (`04-signal-and-port
 kind or a channel count.
 
 At runtime a voice is a **slot** in the processing plan (`06-processing-plan.md`): spawning
-clears the slot's skip field and initializes its state, freeing sets the skip field, and
-collapsing inputs sum the slots.
+clears the slot's skip field and initializes its state, freeing sets the skip field, and the
+engine sums the active slots at the output.

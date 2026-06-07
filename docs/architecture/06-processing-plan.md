@@ -86,36 +86,38 @@ records are in topological order.
 
 A voice = a contiguous run of records (its subgraph's modules). The buffer is laid out as:
 shared/mono records first, then a block of **voice slots** (each slot = one copy of the
-per-voice records), then collapse records (e.g. `audio_output`) last so their inputs — the
-voice slots' outputs — are already computed.
+per-voice records), then the `audio_output` sink last so its inputs — the voice slots' outputs
+— are already computed when the engine sums them.
 
 - **Disable a voice (note-off finished):** set the slot's first record's `skip` to the offset
-  *after* the slot — the walker jumps the whole slot in O(1). Zero the slot's collapse-feeding
-  output buffer so the (still-summing) collapse adds 0 for it. The records aren't relaid out.
+  *after* the slot — the walker jumps the whole slot in O(1). The records aren't relaid out;
+  the engine simply stops including the slot in the output sum.
 - **Spawn a voice (note-on):** take a free slot, clear its first `skip` to `0`, init its state
   structs (memset/default). No relayout, no registry, no `Box`.
 - **Grow (active voices exceed the previous maximum):** allocate a larger buffer off the audio
   thread with more slots, copy/rebuild, and swap it in atomically. The only relayout case.
 
-Collapsing inputs (a per-input-port property) sum the voice slots feeding them; because
-offsets point at fixed slot output buffers and disabled slots hold zeros, the collapse reads a
-fixed input list regardless of how many voices are active.
+There is no in-graph collapse: every per-voice slot produces its outputs, and the engine sums
+the **active** slots once, at the output (next section). Disabled slots are skipped, not summed.
 
 A voice's region may itself contain a poly source, so a voice can include other voices — but
 that nesting is just slots within slots. The "voice hierarchy" is a **mental model**; there is
-no separate tree structure. It falls out of slot layout, offsets, and collapse input lists.
+no separate tree structure. It falls out of slot layout and the engine's active-slot set.
 
 ## Output to the audio queue
 
-The `audio_output` sink owns no plan output buffers; its `process` writes the **audio-queue
-(device) buffer** handed in via `ctx`. Plan buffers are **planar mono** (one per channel); the
-device buffer is **interleaved**. So the sink copies its single channel buffer in for mono, or
-**interleaves** its per-channel buffers in for multichannel (a strided write).
+The `audio_output` sink owns no plan output buffers. After the walk, the engine **sums the
+active voice slots** at the sink's inputs and writes the **audio-queue (device) buffer** handed
+in via `ctx`. This is the single collapse point — there is no in-graph summing. Plan buffers
+are **planar mono** (one per channel); the device buffer is **interleaved**, so the engine
+sums-and-copies per channel for mono, or sums-and-interleaves per channel for multichannel (a
+strided write). Where it makes sense, it could instead route voices to separate API channels
+rather than summing.
 
-This write is **not free**: it is O(`frames` × `channels`) every callback and counts against
-the per-tick budget, and for more than one channel it cannot be a flat `memcpy` (planar →
-interleaved). SIMD-aligned output buffers let the copy/interleave use aligned loads; the
-device buffer's alignment is whatever the host provides.
+This step is **not free**: it is O(`frames` × `channels` × `active voices`) every callback and
+counts against the per-tick budget, and for more than one channel it cannot be a flat `memcpy`
+(planar → interleaved). SIMD-aligned output buffers let the sum/interleave use aligned loads;
+the device buffer's alignment is whatever the host provides.
 
 ## External metadata (kept by the engine, outside the buffer)
 
