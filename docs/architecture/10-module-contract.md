@@ -123,6 +123,43 @@ This single rule covers every variable-shape module — there is no separate mec
 - The **engine** wraps each `process` call in nanosecond profiling instrumentation — modules
   do not add their own timers.
 
+## Voice sources (polyphonic modules)
+
+A **voice source** is a module that emits voices (e.g. `MidiKeyboard`). It implements
+`PolyphonicModule` — which is also **how the engine recognizes a source** (the start of a
+per-voice region, `09-polyphony.md`). Unlike a plain POD module, a source is a **single shared
+instance** built **off the audio thread**, holding resources (its MIDI connection) and a
+`VoiceAllocator` handle. Its outputs are **per-voice**: each voice slot reads the source's
+outputs *for that voice* (`06-processing-plan.md`).
+
+```rust
+pub struct VoiceId(/* opaque */);
+
+// Implemented by the engine; the source drives it, the engine syncs plan slots.
+pub trait VoiceAllocator {
+    fn allocate(&mut self) -> Option<VoiceId>;  // None => engine grows the plan off-RT; retry next block
+    fn release(&mut self, voice: VoiceId);       // note-off; engine frees the slot on Tail::Done
+}
+
+pub trait PolyphonicModule {
+    fn describe(params: &ParamValues) -> ModuleDesc;            // output ports, e.g. pitch/gate/velocity
+    fn new(params: &ParamValues, voices: Box<dyn VoiceAllocator>) -> Self where Self: Sized; // off-RT
+    fn process(&mut self, ctx: &mut ProcessCtx) -> Tail;        // drain device, alloc/release, write voices
+}
+```
+
+In `process` the source: drains its device (via a lock-free queue, `08-execution-and-events.md`);
+on note-on calls `allocate()` and writes that voice's outputs (`pitch` in **Hz**, e.g. 440.0;
+`gate`; `velocity`) into its slot, with **sample-accurate** offsets computed from the event
+timestamp and `ctx.time`; on note-off writes `gate = 0` and calls `release()`.
+
+- `allocate()` returns `None` only when every slot is in use — then the engine rebuilds the
+  plan with more slots off the audio thread and the source retries the pending note on a later
+  block. **No voice stealing**; held notes are never cut.
+- A `release()`d voice keeps running until its modules report `Tail::Done`; the engine frees the
+  slot then. The source writes `gate = 0` once and stops touching the voice — its buffers stay
+  correct (held pitch, gate 0) through the release.
+
 ## Dynamic ports (structural params)
 
 Modules never mutate their own ports or params. A variable-shape module declares ports from
@@ -132,8 +169,8 @@ keyboard's learned control map.
 
 ### Example: MIDI-learn
 
-1. `MidiKeyboard` has a structural param `mapped_controls: List<ControlId>` plus fixed
-   outputs (note, gate, pitch-bend). `describe` emits one `Sample` output per mapped control.
+1. `MidiKeyboard` has a structural param `mapped_controls: List<ControlId>` plus its fixed
+   outputs (pitch, gate, velocity). `describe` emits one `Sample` output per mapped control.
 2. While running, the instance publishes **discovery hints** ("saw CC#74") on an out-of-band,
    lock-free channel — the same real-time-safe handoff as observation taps
    (`07-signal-observation.md`). A hint is not a port and not a param change.

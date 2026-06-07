@@ -85,9 +85,9 @@ records are in topological order.
 ## Voices in the buffer
 
 A voice = a contiguous run of records (its subgraph's modules). The buffer is laid out as:
-shared/mono records first, then a block of **voice slots** (each slot = one copy of the
-per-voice records), then the `audio_output` sink last so its inputs — the voice slots' outputs
-— are already computed when the engine sums them.
+shared/mono records first, then a block of **voice slots** (each slot = the source's per-voice
+outputs for that voice + one copy of the per-voice records), then the `audio_output` sink last
+so its inputs — the voice slots' outputs — are already computed when the engine sums them.
 
 - **Disable a voice (note-off finished):** set the slot's first record's `skip` to the offset
   *after* the slot — the walker jumps the whole slot in O(1). The records aren't relaid out;
@@ -103,6 +103,26 @@ the **active** slots once, at the output (next section). Disabled slots are skip
 A voice's region may itself contain a poly source, so a voice can include other voices — but
 that nesting is just slots within slots. The "voice hierarchy" is a **mental model**; there is
 no separate tree structure. It falls out of slot layout and the engine's active-slot set.
+
+## Voice sources in the plan
+
+A voice source (a `PolyphonicModule` such as `MidiKeyboard`, `10-module-contract.md`) is a
+**shared record at the head of the plan** — it runs once and holds resources (its MIDI
+connection, a `VoiceAllocator`). Its outputs are **per-voice**: each voice slot begins with the
+source's outputs *for that voice* (`pitch`/`gate`/`velocity`), which the slot's per-voice
+records read. The source writes one set of outputs per active slot; slot *i* ↔ voice *i*.
+
+- **note-on:** the source calls `allocate()` → a `VoiceId` bound to a free slot (the engine
+  clears the slot's `skip` and inits its state). The source writes that voice's outputs into the
+  slot's source-output region, with sample-accurate offsets from `ctx.time`.
+- **note-off:** the source writes `gate = 0` and calls `release()`; the engine frees the slot
+  when the slot's modules report `Tail::Done`.
+- **exhaustion:** `allocate()` returns `None`; the engine grows the plan with more slots off the
+  audio thread (the *Grow* case above) and the source retries the pending note. No stealing —
+  held notes are never cut.
+
+This is the mirror of the output stage: sources **emit** per-voice into the slots; the output
+**sums** per-voice out of them.
 
 ## Output to the audio queue
 
