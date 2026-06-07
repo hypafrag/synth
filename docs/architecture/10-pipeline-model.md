@@ -53,6 +53,19 @@ layout:                          # optional; node id -> [x, y] from canvas cente
   out1: [160, 0]
 ```
 
+### Levels in decibels
+
+A numeric param may be written in **decibels** with a `dB` suffix (case-insensitive), e.g.
+`value: -6dB`. It is read as a linear gain via `10^(dB/20)` — `0dB` = 1.0, `-6dB` ≈ 0.501,
+`+6dB` ≈ 1.995. The `dB` text is preserved in the file; the conversion happens when a module
+reads the value. Use it for levels/gains (amplitudes), not for quantities like frequency.
+
+```yaml
+  - id: amp
+    type: const_generator
+    params: { value: -6dB }   # ≈ 0.501 linear
+```
+
 ## Visual layout
 
 Editor layout is kept **separate from the model**: an optional top-level `layout` object maps
