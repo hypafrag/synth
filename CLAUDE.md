@@ -12,14 +12,25 @@
 ## Project status & code-vs-docs conflicts
 
 Documentation still runs **ahead of implementation** — treat the docs as the target design.
-Built so far: patch YAML model + parsing (incl. `dB` levels); block-based engine (registry,
-topological schedule, `Vec<Vec<f32>>` buffer pool, `Box<dyn Module>` per node, per-block tick
-with `time`); modules `const_generator`, `sine_generator`, `range`, `audio_output`; cpal
-real-time output; offline WAV render; CLI `run` / `render` (WAV) / `graph`. Not built yet:
-the single-buffer processing plan (`11-processing-plan.md`, which replaces the current
-pool/`Box<dyn Module>` model and the trait in `09`), voice replication / polyphony, typed
-ports/`Event` handling, dynamic ports, prefab flattening, most modules, MIDI/HID, networking,
-UI.
+Built so far: patch YAML model + parsing (incl. `dB` levels); the **single-buffer processing
+plan** (`plan.rs`: flat `Plan` + voiced `VoicedPlan`, contiguous byte buffer, `u32` offsets,
+function-table dispatch, skip/terminator walk, SIMD-aligned buffers); the **behavior/state
+module model** (`module.rs`: `ModuleType` { assoc POD `State`, `describe`, `init_state`,
+`process(&mut State, &ModuleCtx)` } erased into a `ProcessFn` + init via `ModuleEntry`; new
+`module::Registry`); the **plan-based engine** (`plan_engine.rs`: mono + poly backends, patch→
+plan compiler with two-traversal voice isolation, `SlotManager`, active-slot sum, free-on-
+`Tail::Done`); **polyphony** via voice sources (`PolyphonicModule`/`SourceType`/`SourceCtx`,
+no stealing, fixed `max_voices`=16); modules `const_generator`, `sine_generator`, `range`,
+`mul`, `adsr_envelope`, `audio_output` (sink, summed by engine, not a record); `midi_keyboard`
+source (`midir`+`rtrb`, block-granular events); cpal real-time output; offline WAV render; CLI
+`run`/`render`/`graph`. The old `Box<dyn Module>` engine + registry + `modules/` are **deleted**
+(`processing.rs` now holds only `Tail`).
+
+Not built yet: voice-slot **growth** off-RT when `max_voices` is exceeded (currently extra notes
+are dropped); **sample-accurate** MIDI event placement (events apply at block start);
+`set_param` / live value-param updates; per-port `default` for unconnected Sample inputs (they
+read a shared zero buffer); compile-gated profiling timers; typed `Event` ports; multiple voice
+sources / nested voices per patch; prefab flattening; most modules; HID; networking; UI.
 
 When writing or changing code and you find the documentation **conflicts with the existing
 implementation**, do not silently pick a side. Stop and discuss with me how to resolve it —
@@ -59,6 +70,10 @@ it here.
 
 - **MIDI / HID backend crates** — likely `midir` / `hidapi`, behind I/O traits. (Audio output
   uses `cpal`, already implemented; an offline/no-hardware backend is still TBD.)
+- **Rendering recorded keyboard play to WAV.** `midi_keyboard` sources live hardware, so
+  `render` of `samples/midi_poly.yml` is **silent** (no input events offline). Decide the
+  capture/playback path: a MIDI-file/clip source (e.g. `midly`) that plays events against
+  `ctx.time`, and/or a "record live MIDI then render" flow. Ties into sample-accurate placement.
 - **LAN discovery + transport** — mDNS? UDP beacon? TCP vs QUIC for push. Discovery + push
   first; live-input/signal routing across hosts later.
 

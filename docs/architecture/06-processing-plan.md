@@ -85,9 +85,20 @@ records are in topological order.
 ## Voices in the buffer
 
 A voice = a contiguous run of records (its subgraph's modules). The buffer is laid out as:
-shared/mono records first, then a block of **voice slots** (each slot = the source's per-voice
-outputs for that voice + one copy of the per-voice records), then the `audio_output` sink last
-so its inputs — the voice slots' outputs — are already computed when the engine sums them.
+
+```
+[ Header ] [ zero buffer ]
+[ source-output region: max_voices × (source outputs) ]   ← written by the source, NOT walked
+[ shared/mono records ]                                    ← walk starts here
+[ voice slot 0 records ] [ voice slot 1 records ] … [ terminator ]
+```
+
+The source's per-voice outputs (`pitch`/`gate`/`velocity` for each slot) live in a dedicated
+region **outside the walk path** — the walker only ever steps over *records*, so buffer data may
+not sit between them. The walk runs the shared records, then flows straight into the contiguous
+voice slots (each slot is just its per-voice records). A per-voice record reads its own slot's
+source-output buffers by offset. The `audio_output` sink owns no records at all; the engine sums
+the active slots' outputs after the walk (see *Output to the audio queue*).
 
 - **Disable a voice (note-off finished):** set the slot's first record's `skip` to the offset
   *after* the slot — the walker jumps the whole slot in O(1). The records aren't relaid out;

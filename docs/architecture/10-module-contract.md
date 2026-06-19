@@ -133,25 +133,40 @@ instance** built **off the audio thread**, holding resources (its MIDI connectio
 outputs *for that voice* (`06-processing-plan.md`).
 
 ```rust
-pub struct VoiceId(/* opaque */);
+pub struct VoiceId(/* opaque = a plan slot */);
 
-// Implemented by the engine; the source drives it, the engine syncs plan slots.
-pub trait VoiceAllocator {
-    fn allocate(&mut self) -> Option<VoiceId>;  // None => engine grows the plan off-RT; retry next block
-    fn release(&mut self, voice: VoiceId);       // note-off; engine frees the slot on Tail::Done
+// What the source's process gets each block: timing, voice allocation, and the per-voice
+// source-output buffers. The source drives allocation; the engine owns the slots and reflects
+// each allocation into the plan (re-init state, clear outputs, enable the slot).
+pub struct SourceCtx<'a> { /* frames, sample_rate, time, + engine-owned plan & slot manager */ }
+impl SourceCtx<'_> {
+    fn allocate(&mut self) -> Option<VoiceId>;          // None => engine grows the plan off-RT; retry next block
+    fn release(&mut self, voice: VoiceId);              // note-off; engine frees the slot on Tail::Done
+    fn voice_output(&mut self, voice: VoiceId, port: usize) -> &mut [f32]; // write pitch/gate/velocity
 }
 
-pub trait PolyphonicModule {
-    fn describe(params: &ParamValues) -> ModuleDesc;            // output ports, e.g. pitch/gate/velocity
-    fn new(params: &ParamValues, voices: Box<dyn VoiceAllocator>) -> Self where Self: Sized; // off-RT
-    fn process(&mut self, ctx: &mut ProcessCtx) -> Tail;        // drain device, alloc/release, write voices
+// A running source instance: one shared, Send object holding its resources (MIDI connection,
+// lock-free queue). Constructed off the audio thread via SourceType.
+pub trait PolyphonicModule: Send {
+    fn process(&mut self, ctx: &mut SourceCtx) -> Tail;        // drain device, alloc/release, write voices
+}
+
+// The static description + constructor of a source type (the source analogue of ModuleType).
+pub trait SourceType {
+    type Module: PolyphonicModule;
+    fn describe(params: &ParamValues) -> ModuleDesc;          // output ports, e.g. pitch/gate/velocity
+    fn make(params: &ParamValues) -> Self::Module;            // off-RT; opens the device
 }
 ```
 
 In `process` the source: drains its device (via a lock-free queue, `08-execution-and-events.md`);
-on note-on calls `allocate()` and writes that voice's outputs (`pitch` in **Hz**, e.g. 440.0;
-`gate`; `velocity`) into its slot, with **sample-accurate** offsets computed from the event
-timestamp and `ctx.time`; on note-off writes `gate = 0` and calls `release()`.
+on note-on calls `ctx.allocate()` and writes that voice's outputs (`pitch` in **Hz**, e.g. 440.0;
+`gate`; `velocity`) via `ctx.voice_output`, with **sample-accurate** offsets computed from the
+event timestamp and `ctx.time`; on note-off writes `gate = 0` and calls `ctx.release()`.
+
+A live device source (e.g. `midi_keyboard`) produces sound only while it is being played, so an
+**offline render** of such a patch is silent — there are no input events. Rendering recorded
+performance needs a source that reads events from a file/clip rather than the live device.
 
 - `allocate()` returns `None` only when every slot is in use — then the engine rebuilds the
   plan with more slots off the audio thread and the source retries the pending note on a later
