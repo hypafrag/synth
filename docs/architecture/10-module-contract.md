@@ -9,9 +9,10 @@ A module is split into **behavior** (stateless, shared) and **state** (per voice
 
 - **Module type** — static, introspectable, registered once at build time. Holds the
   descriptor (`ModuleDesc`: ports + params), the **state layout** (size/alignment + how to
-  initialize it), and the **process function**. The UI enumerates modules and their
-  ports/params from the descriptor *without instantiating anything*; the registry maps
-  `type_id` → this (build time only).
+  initialize it), the **process function**, and a 32×32 monochrome **icon** the UI draws on the
+  node (`13-ui-module-api.md`). The UI enumerates modules and their ports/params from the
+  descriptor *without instantiating anything*; the registry maps `type_id` → this (build time
+  only).
 - **Module state** — a POD struct living in the processing-plan buffer
   (`06-processing-plan.md`), one per voice, initialized when a voice spawns. There is no boxed
   per-node object.
@@ -50,8 +51,13 @@ pub struct ModuleDesc {
 
 // A module type bundles a descriptor, a POD per-voice state, and stateless behavior.
 // Implemented once per module type; registered at build time. No trait objects, no Box.
+// A 32×32 monochrome icon: 32 rows top-to-bottom, each a u32 whose bit (31 - x) is pixel x
+// (1 = foreground). Pure bitmap data, so it adds no rendering dependency to a module crate.
+pub type Icon = [u32; 32];
+
 pub trait ModuleType {
     type State;  // POD, lives in the plan buffer (06-processing-plan.md)
+    const ICON: Icon = BLANK_ICON;  // the module's icon (defaults to blank)
 
     fn describe(params: &ParamValues) -> ModuleDesc;
     fn init_state(params: &ParamValues) -> Self::State;                  // at voice spawn (off-RT)

@@ -22,6 +22,8 @@ core or external — is fully usable in the editor with **zero UI code**.
 From a module's `ModuleDesc` the UI renders a **generic node** with no module-specific code:
 
 - title from `name`,
+- the module's 32×32 monochrome **icon** (`10-module-contract.md`) in the corner — rasterized
+  from its `[u32; 32]` bitmap into a nearest-sampled atlas, so it stays crisp at any zoom,
 - input ports down one side, output ports down the other, typed and colored by `SignalKind`
   (`04-signal-and-ports.md`),
 - inline editors for the module's `params`, derived from `ParamKind` (a choice dropdown, an int
