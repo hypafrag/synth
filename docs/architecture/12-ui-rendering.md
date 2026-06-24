@@ -15,6 +15,8 @@ module-facing presentation API — the generic node and opt-in custom UI — is 
 | R3 | Adding/moving elements must not degrade perf | Per-frame cost is **O(visible)**, not O(total); incremental edits are cheap |
 | R4 | Offscreen nodes ≈ zero cost | Viewport culling is mandatory |
 | R5 | Thousands of nodes, excellent perf, baseline **lowest-tier Apple M1** | GPU instancing/batching + zoom level-of-detail; no per-frame CPU re-tessellation of the whole graph |
+| R6 | RTS-style node selection | Drag a marquee frame, and Shift+click to add/remove; a canvas-drawn overlay + per-node selection state + rect-intersection hit-test (reuses culling) |
+| R7 | Copy/paste of a selected subgraph | Serialize the selection to valid patch YAML (`11-pipeline-model.md`): paste as text anywhere, or paste back to canvas as a duplicate with fresh ids |
 
 The decisive constraints are R3–R5: cost must scale with *visible* content, and the worst case
 is "zoomed out, thousands of tiny nodes on screen at once."
@@ -113,6 +115,22 @@ Wires are quadratic/cubic Bézier curves between an output and an input port. Th
 GPU-generated triangle strips (or instanced segments) with anti-aliasing in the fragment
 shader, colored by `SignalKind`. Like nodes they are camera-relative and culled by bounding
 box, and they drop to straight or simplified segments under zoom-out LOD.
+
+## Canvas interaction: selection
+
+Selecting nodes works RTS-style, two complementary mechanisms:
+
+- **Marquee (rubber-band) select.** Dragging from empty canvas sweeps out a selection frame;
+  every node whose world-rect intersects the frame is selected. The frame is a canvas-drawn
+  overlay (a translucent quad + outline), and the hit-test reuses the same world-rect
+  intersection as viewport culling.
+- **Shift+click additive.** Shift+click toggles a node in or out of the current selection; a
+  plain click selects just that node, and a click on empty canvas clears the selection.
+
+Selected nodes render through the per-instance **selection-state** attribute the node-body draw
+already carries (see *The generic node*), so highlighting costs nothing extra. A selection is
+the unit that on-demand operations act on — subgraph autolayout (`14-ui-autolayout.md`) and
+copy/paste, where the selection serializes to a valid patch document (`11-pipeline-model.md`).
 
 ## Text rendering
 

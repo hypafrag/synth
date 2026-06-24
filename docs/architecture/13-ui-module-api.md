@@ -92,6 +92,27 @@ The accepted trade is lock-in: making `egui` the public custom-UI surface ties m
 egui, so swapping the chrome toolkit later would break them. Static compilation makes that
 coupling cheap, so it is the v1 choice.
 
+## Composite UI: prefab faces
+
+A prefab (`15-ui-subgraph-collapse.md`) can present a **composite face** instead of the generic
+node: the author selects internal member modules whose UI surfaces on the prefab. Because every
+module UI — opt-in custom (above) or the generic param editor — renders into an `egui::Ui`, a
+prefab face is simply a **container that lays out the chosen members' UIs** in sub-regions. No
+new surface and no new toolkit: it reuses the same per-node egui integration, culling, and LOD
+(`12-ui-rendering.md`).
+
+Each member sub-UI binds to that prefab instance's **flattened internal node** — its params,
+state, and observation tap (`07-signal-observation.md`) address the specific instance's member,
+exactly as params and taps already address flattened nodes (`11-pipeline-model.md`). So two
+instances of the same prefab show the same face with independent values. This is why
+`ModuleUiCtx` must be able to target a specific `(instance, internal node)`, not just a
+top-level node.
+
+Which members are exposed and how the face is arranged is **authoring state** stored with the
+prefab definition (like `layout`, `11-pipeline-model.md`) and dropped on a headless push; the
+behavior half never depends on it. When nothing is exposed, the prefab falls back to the generic
+node — the generic node is the floor, the composite face the option above it.
+
 ## Responsibility split
 
 | Actor | Role |

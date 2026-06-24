@@ -74,6 +74,27 @@ nodes means a headless push simply **drops the whole `layout` block**, leaving n
 pure model data. It is authored state (saved with the editor), not runtime state; a patch with
 no `layout` is fully valid.
 
+## Subgraph copy/paste
+
+A selected subgraph in the editor (`12-ui-rendering.md`) serializes to the **same patch YAML**
+as a whole patch — so a copy is itself a valid, self-contained patch document, and the clipboard
+payload is exactly that text. A copy contains:
+
+- the selected **nodes** (their `type` and param values),
+- the **wires among them** — the induced subgraph; wires to unselected nodes are dropped,
+- those nodes' **layout** entries, to preserve relative arrangement,
+- any **prefab definitions** the selected nodes instantiate, so every `type` reference still
+  resolves and the copy stays valid standalone.
+
+It can be pasted two ways:
+
+- **As text** — the YAML drops into any editor or file; it is human-readable and diffable like
+  any patch (see *Serialization*).
+- **To canvas** — parsed and inserted as a duplicate: nodes receive **fresh ids** (rewriting the
+  internal wire references), positions are offset so the copy does not overlap the original, and
+  the inserted nodes become the new selection. Fresh ids avoid collisions with existing nodes
+  (see *Node id scheme* under *Open sub-points*).
+
 ## Prefabs (reusable subgraphs)
 
 A **prefab** is a user-defined composite module: a named subgraph you instantiate like any
@@ -86,6 +107,10 @@ A prefab has:
 - `exposed` — the ports it presents outward, each `{ name, reference: [node, port] }`. The
   `reference` points at an internal node's port: referencing an internal **input** makes a
   prefab **input**, referencing an internal **output** makes a prefab **output**.
+- *(optional)* a **UI face** — which internal members surface their UI on the collapsed module
+  and how those are arranged (`13-ui-module-api.md`, `15-ui-subgraph-collapse.md`). Authoring
+  state, persisted like `layout` and dropped on a headless push; it never affects wiring or the
+  engine.
 
 Instantiating a prefab (`type: <name>`) yields a node whose ports are the exposed names. The
 engine **flattens** each instance into its internal nodes/wires at load (namespacing internal

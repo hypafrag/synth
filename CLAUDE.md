@@ -53,6 +53,8 @@ All design lives in `docs/architecture/` (Markdown with inline Mermaid; GitHub r
 - `11-pipeline-model.md` — patch data model, prefabs, YAML serialization
 - `12-ui-rendering.md` — UI rendering stack (wgpu + custom instanced canvas + egui), infinite canvas, culling/LOD, text, egui integration
 - `13-ui-module-api.md` — module presentation: generic descriptor-driven node, opt-in egui custom UI, external-crate packaging + headless safety
+- `14-ui-autolayout.md` — readable auto-arrangement of patches with no/partial layout: layered (signal-flow) layout, feedback handling, pinned nodes
+- `15-ui-subgraph-collapse.md` — **deferred** advanced feature: collapse a selected subgraph into a prefab shown as one module (boundary wires → exposed ports); design constraints to keep compatible
 
 ## Engineering requirements
 
