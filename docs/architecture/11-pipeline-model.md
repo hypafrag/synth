@@ -69,7 +69,8 @@ reads the value. Use it for levels/gains (amplitudes), not for quantities like f
 ## Visual layout
 
 Editor layout is kept **separate from the model**: an optional top-level `layout` object maps
-each node `id` to its position `[x, y]` relative to the canvas center. Keeping it out of the
+each node `id` to its position `[x, y]` in **millimeters** relative to the canvas center (the UI
+authors all dimensions in mm; see `12-ui-rendering.md`). Keeping it out of the
 nodes means a headless push simply **drops the whole `layout` block**, leaving node objects as
 pure model data. It is authored state (saved with the editor), not runtime state; a patch with
 no `layout` is fully valid.

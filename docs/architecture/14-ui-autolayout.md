@@ -8,15 +8,18 @@ params), and headless instances never run it.
 
 ## When it runs
 
-- **Full** — a patch with no `layout` at all: lay out every node.
-- **Incremental** — a patch with positions for *some* nodes (a hand-arranged patch that gained
-  new nodes): treat positioned nodes as **pinned/fixed** and place only the unpositioned ones
-  near their wired neighbors, so an existing arrangement is never reshuffled.
-- **Manual (whole graph)** — an "auto-arrange" command re-runs full layout on demand.
-- **Manual (selected subgraph)** — with a selection active (`12-ui-rendering.md`), auto-arrange
-  lays out **only the selected nodes**, treating everything unselected as pinned and fitting the
-  result within the selection's current bounding area. This re-tidies one cluster without
-  disturbing the rest of the patch.
+Every mode is the **same operation** over a partition of the nodes into **pinned** (fixed
+coordinates, never moved) and **free** (placed by the layout). Only free nodes ever receive new
+positions; *Partial layout* below describes how pinned nodes constrain the result. The modes
+differ only in how the partition is drawn:
+
+- **Full** — no `layout` at all: every node is free.
+- **Partial (open)** — a `layout` with positions for *some* nodes: positioned nodes are pinned,
+  the rest are free. A hand-arranged patch that gained new nodes keeps its arrangement, and only
+  the additions are placed.
+- **Manual (whole graph)** — an "auto-arrange" command makes every node free and re-lays out.
+- **Manual (selection)** — with a selection active (`12-ui-rendering.md`), the **selected** nodes
+  are free and everything else is pinned, re-tidying one cluster without disturbing the rest.
 
 Computed positions populate the in-memory `layout`; saving persists them (`11-pipeline-model.md`),
 so the next open is stable.
@@ -58,6 +61,28 @@ flowchart LR
 5. **Pack components.** A patch can be several disconnected subgraphs; lay each out and stack
    them without overlap.
 
+### Partial layout: pinned and free nodes
+
+Partial and selection layout reuse this exact pipeline. Pinned nodes participate as fixed
+constraints — they anchor the free nodes — but never receive new coordinates:
+
+- **Columns.** A pinned node's column is read from its fixed *x*, snapped to the column grid
+  (whose spacing is calibrated from the pinned nodes, with a default gap where none calibrate
+  it). Free nodes take longest-path columns, nudged so edges to and from pinned neighbors flow
+  the right way. If a manual position contradicts the graph's flow, **the pin wins** and the free
+  neighbor is placed as close as the constraint allows.
+- **Order.** Pinned nodes are fixed-order vertices within their column (their order is locked by
+  their *y*); free nodes are ordered around them by the usual barycenter sweeps.
+- **Coordinates.** Pinned nodes keep their exact (x, y); free nodes align to the calibrated
+  column x's and slot into the vertical gaps of each column without overlapping pinned nodes.
+- **Anchoring.** Free nodes are positioned relative to their pinned wired neighbors. A free
+  cluster with *no* pinned neighbor (e.g. a fully-selected island) has nothing to anchor to, so
+  it is laid out on its own and dropped at its former centroid.
+
+Pinned nodes are preserved bit-for-bit and free placement stays deterministic. Constrained
+layered layout is harder than the unconstrained case, so this is best-effort: when a manual
+placement fights the natural flow, the placement is honored and the free nodes give way.
+
 ### Why layered, not force-directed
 
 Force-directed (spring) layout is the obvious alternative but is the wrong fit here: it is
@@ -73,13 +98,15 @@ every open — which force-directed is not.
   construct absent from the patch (`09-polyphony.md`). Layout runs on the authored graph as-is.
 - **Fan-out is normal.** A `Sample` output may feed many inputs (`04-signal-and-ports.md`); the
   dummy-waypoint step routes the resulting long edges cleanly.
-- **Pinned nodes constrain, not break, the layout.** In incremental mode, fixed positions are
-  honored and unpositioned nodes are fitted around them.
+- **Pinned nodes constrain, not break, the layout.** Partial and selection layout never move
+  pinned nodes; they only anchor the free ones (see *Partial layout: pinned and free nodes*).
 
 ## Open questions
 
-- **Incremental quality** — how good "place new nodes around pinned ones" needs to be before a
-  user would rather just re-run full layout; whether to offer both explicitly.
+- **Conflict handling.** How hard free nodes should fight to stay near pinned neighbors when a
+  manual pin contradicts the graph flow, before it is better to just re-run full layout.
+- **Column calibration.** Exactly how to derive column x's from sparse pins (nearest pin,
+  interpolation, or a fixed gap anchored at the leftmost pin).
 - **Spacing/sizing constants** — column gap, row gap, and how node size (which varies with port
   count) feeds coordinate assignment.
 - **Build vs. crate** — the pipeline is implemented directly (no Graphviz/`dot` C dependency)

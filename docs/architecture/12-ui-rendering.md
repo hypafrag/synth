@@ -10,12 +10,12 @@ module-facing presentation API — the generic node and opt-in custom UI — is 
 
 | # | Requirement | What it forces |
 |---|-------------|----------------|
-| R1 | Unbounded 2D plane for placing modules; **bounded** zoom range | World-space coordinates + a camera transform; pan is unlimited, zoom is clamped to a min/max |
+| R1 | Unbounded 2D plane for placing modules; **bounded** zoom range | World-space coordinates in **mm** + a camera transform; pan is unlimited, zoom is clamped to a min/max |
 | R2 | Low-latency updates, ≥30 fps, **uncapped** | Drive at display refresh (60/120 ProMotion); continuous-redraw capable |
 | R3 | Adding/moving elements must not degrade perf | Per-frame cost is **O(visible)**, not O(total); incremental edits are cheap |
 | R4 | Offscreen nodes ≈ zero cost | Viewport culling is mandatory |
 | R5 | Thousands of nodes, excellent perf, baseline **lowest-tier Apple M1** | GPU instancing/batching + zoom level-of-detail; no per-frame CPU re-tessellation of the whole graph |
-| R6 | RTS-style node selection | Drag a marquee frame, and Shift+click to add/remove; a canvas-drawn overlay + per-node selection state + rect-intersection hit-test (reuses culling) |
+| R6 | RTS-style node selection | **Shift**+left-drag marquee frame, and Shift+click to add/remove; plain left-drag pans. Canvas-drawn overlay + per-node selection state + rect-intersection hit-test (reuses culling) |
 | R7 | Copy/paste of a selected subgraph | Serialize the selection to valid patch YAML (`11-pipeline-model.md`): paste as text anywhere, or paste back to canvas as a duplicate with fresh ids |
 
 The decisive constraints are R3–R5: cost must scale with *visible* content, and the worst case
@@ -60,6 +60,30 @@ solved dependency (see *Text rendering*), so "text is hard" is not a reason to p
 **egui-only** (immediate-mode for the canvas too) is simplest but re-tessellates on the CPU
 each frame; the zoomed-out-thousands case is exactly its failure mode, so it is unsuitable for
 the canvas while remaining the right tool for chrome.
+
+## Units: millimeters
+
+**Every UI dimension is authored in millimeters, never raw pixels** — node sizes, padding, port
+markers, wire thickness, and chrome (toolbar, buttons). This keeps the interface a consistent
+physical size across displays and DPIs, and means changing one constant resizes an element
+predictably everywhere, because layout, rendering, and hit-testing all read the same millimeter
+values.
+
+Millimeters convert to physical pixels via the display scale:
+
+```text
+physical_px = mm × scale_factor × (96 / 25.4)
+```
+
+the conventional 96-px-per-inch reference (the same approximation CSS's `px` uses). It is
+best-effort — exact when the OS's logical pixels track real size, which the major platforms aim
+for.
+
+The **canvas world unit is the millimeter**: node positions and sizes are in mm, and **zoom is a
+unitless magnification** layered on top, so at zoom 1.0 the patch renders at physical size.
+Chrome is drawn at the same mm scale but zoom-independent (it does not pan or magnify with the
+canvas). A single `node_size()` derives a node's mm box from its descriptor and is the one source
+of size shared by rendering, hit-testing, and autolayout (`14-ui-autolayout.md`).
 
 ## Infinite canvas and the camera
 
@@ -120,10 +144,11 @@ box, and they drop to straight or simplified segments under zoom-out LOD.
 
 Selecting nodes works RTS-style, two complementary mechanisms:
 
-- **Marquee (rubber-band) select.** Dragging from empty canvas sweeps out a selection frame;
-  every node whose world-rect intersects the frame is selected. The frame is a canvas-drawn
-  overlay (a translucent quad + outline), and the hit-test reuses the same world-rect
-  intersection as viewport culling.
+- **Marquee (rubber-band) select.** **Shift**+left-dragging from empty canvas sweeps out a
+  selection frame; every node whose world-rect intersects the frame is added to the selection.
+  The frame is a canvas-drawn overlay (a translucent quad + outline), and the hit-test reuses
+  the same world-rect intersection as viewport culling. A **plain** left-drag pans the canvas,
+  so the marquee takes the Shift modifier to stay out of the way of panning.
 - **Shift+click additive.** Shift+click toggles a node in or out of the current selection; a
   plain click selects just that node, and a click on empty canvas clears the selection.
 

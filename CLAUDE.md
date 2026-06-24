@@ -93,6 +93,10 @@ it here.
   Rewrite affected parts on revision; git holds the history. Stating *why* the chosen
   approach beats real alternatives a reader would consider is fine, as current rationale.
 - **Every feature ships with tests.** No new behavior without coverage.
+- **UI dimensions are authored in millimeters**, never raw pixels — every `synth-ui` element
+  size, padding, and position. The canvas world unit is the millimeter and zoom is a unitless
+  magnification; mm → px via the display scale (`physical_px = mm × scale_factor × 96/25.4`).
+  See `docs/architecture/12-ui-rendering.md` ("Units: millimeters").
 - **Shell commands use relative paths**, not absolute — run from the working directory and
   reference files relatively.
 - **The user handles commits.** Commit/push only when explicitly asked; don't flag or nag
