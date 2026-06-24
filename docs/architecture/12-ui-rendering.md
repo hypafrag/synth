@@ -1,0 +1,210 @@
+# UI rendering
+
+How `synth-ui` draws the patch editor. The central element is an **infinite canvas** of
+module nodes and the wires between them; everything else (menus, inspector, dialogs) is chrome
+around it. This document fixes the rendering stack and the techniques that keep it fast; the
+module-facing presentation API — the generic node and opt-in custom UI — is in
+`13-ui-module-api.md`.
+
+## Requirements
+
+| # | Requirement | What it forces |
+|---|-------------|----------------|
+| R1 | Unbounded 2D plane for placing modules; **bounded** zoom range | World-space coordinates + a camera transform; pan is unlimited, zoom is clamped to a min/max |
+| R2 | Low-latency updates, ≥30 fps, **uncapped** | Drive at display refresh (60/120 ProMotion); continuous-redraw capable |
+| R3 | Adding/moving elements must not degrade perf | Per-frame cost is **O(visible)**, not O(total); incremental edits are cheap |
+| R4 | Offscreen nodes ≈ zero cost | Viewport culling is mandatory |
+| R5 | Thousands of nodes, excellent perf, baseline **lowest-tier Apple M1** | GPU instancing/batching + zoom level-of-detail; no per-frame CPU re-tessellation of the whole graph |
+
+The decisive constraints are R3–R5: cost must scale with *visible* content, and the worst case
+is "zoomed out, thousands of tiny nodes on screen at once."
+
+## The stack
+
+```mermaid
+flowchart TB
+  win["winit window + input"]
+  subgraph frame["one frame, one wgpu surface + encoder"]
+    canvas["Canvas pass — custom instanced renderer<br/>nodes · ports · wires · glyph text"]
+    egui["egui pass — egui-wgpu<br/>chrome + opt-in per-node widgets"]
+  end
+  wgpu["wgpu (Metal on Apple Silicon)"]
+
+  win --> canvas
+  win --> egui
+  canvas --> wgpu
+  egui --> wgpu
+  canvas -. drawn first .-> egui
+```
+
+- **GPU API — `wgpu`.** Cross-platform (Metal on Apple Silicon, Vulkan/DX12 elsewhere),
+  WebGPU-aligned, and gives the instancing/culling control R3–R5 need. Raw Metal is
+  Apple-only; OpenGL is deprecated on macOS; raw Vulkan has no native Metal path. `wgpu` is the
+  only foundation that is both portable and low-level enough here.
+- **Canvas — a custom instanced renderer.** The high-cardinality content (nodes, ports, wires)
+  is drawn by our own retained, GPU-instanced pass with a camera transform, viewport culling,
+  and zoom level-of-detail. This is what delivers O(visible) cost and thousands-of-nodes
+  headroom. The common node is an instanced quad + a label + port markers, which batches into a
+  handful of draw calls (see *The generic node*).
+- **Chrome — `egui` via `egui-wgpu`.** Menus, inspector, dialogs, and the rare opt-in per-node
+  widget. egui is immediate-mode and excellent for low-cardinality panels; it is **not** used
+  for the bulk graph, so its weak spot (re-tessellating many widgets each frame) is never hit.
+  See *egui integration*.
+
+Two alternatives were weighed and set aside. **Vello** (a GPU-compute vector renderer on
+`wgpu`) would cut custom shader work, but it gives less direct control over the LOD/culling
+strategy R3–R5 hinge on, and text — the hardest part of a custom 2D renderer — is already a
+solved dependency (see *Text rendering*), so "text is hard" is not a reason to prefer it.
+**egui-only** (immediate-mode for the canvas too) is simplest but re-tessellates on the CPU
+each frame; the zoomed-out-thousands case is exactly its failure mode, so it is unsuitable for
+the canvas while remaining the right tool for chrome.
+
+## Infinite canvas and the camera
+
+Nodes live in **world space**, an unbounded 2D plane — modules can be placed anywhere. A
+node's world position is its editor layout `[x, y]` (relative to canvas center; see
+`11-pipeline-model.md`), which the UI owns and the headless push drops. A single **camera**
+(pan offset + zoom) maps world → screen each frame; pan and zoom only change the camera, never
+the scene, so they are O(1) and never touch node data.
+
+**Pan is unlimited; zoom is clamped** to a fixed `[min, max]` range. The plane being infinite
+is about *placement*, not magnification: there is no reason to zoom out past "the whole patch
+is a speck" or in past "one node fills the view," so the camera clamps zoom to sane bounds.
+This also bounds the glyph atlas (see *Text rendering*).
+
+> **Gotcha — f32 precision far from the origin.** "Unlimited" 2D space with `f32` world
+> coordinates loses precision when the camera is panned far away, causing vertex jitter.
+> Render **camera-relative**: subtract the camera origin on the CPU so geometry handed to the
+> GPU stays near zero, regardless of absolute world position.
+
+## Culling and level of detail
+
+Two mechanisms keep cost on visible content:
+
+- **Viewport culling (R4).** Each frame, intersect node world-rects against the camera's
+  visible rect; skip everything outside. Offscreen nodes cost a rejected bounds test and
+  nothing more. With many nodes this is itself accelerated by a spatial index over node rects
+  rather than a linear scan.
+- **Zoom level-of-detail (R5).** Apparent node size falls with zoom-out. Below a readable
+  threshold, a node renders as a **plain instanced quad** — no title text, no per-port markers,
+  no custom widget. Text and ports re-appear only when a node is large enough to read. This is
+  what makes "thousands on screen" cheap: the expensive per-node detail exists only for the
+  bounded set of readable nodes the viewport can fit.
+
+## The generic node, instanced
+
+The overwhelmingly common node — per the ports-over-params guidance in `10-module-contract.md`,
+modules expose their inputs as wired **ports**, not internal knobs — is a quad with a title and
+typed input/output port markers, derived entirely from the module's `ModuleDesc`
+(`10-module-contract.md`). This maps directly onto GPU instancing:
+
+- One instanced draw for all node bodies (rounded-rect quads): per-instance position, size,
+  color, selection state.
+- One instanced draw for all port markers: per-instance position and a color keyed by
+  `SignalKind` (`04-signal-and-ports.md`).
+- One instanced draw for all glyphs (see *Text rendering*).
+
+So thousands of generic nodes collapse to a few draw calls, and adding/moving a node updates a
+slice of an instance buffer — no re-tessellation, satisfying R3.
+
+## Wires
+
+Wires are quadratic/cubic Bézier curves between an output and an input port. They render as
+GPU-generated triangle strips (or instanced segments) with anti-aliasing in the fragment
+shader, colored by `SignalKind`. Like nodes they are camera-relative and culled by bounding
+box, and they drop to straight or simplified segments under zoom-out LOD.
+
+## Text rendering
+
+Glyphs are **not** rasterized by hand. The baseline is **`glyphon`** (`cosmic-text` shaping +
+font fallback + an atlas allocator + a `wgpu` renderer): glyphs are cached in a GPU texture
+atlas and drawn as instanced quads in a pass that slots in alongside the node/wire passes under
+the same camera.
+
+Zoom is handled by two rules that bound the atlas:
+
+- **LOD culls most text.** Labels render only for readable (zoomed-in) nodes, so the number of
+  glyphs on screen is bounded by readable nodes, never by total nodes.
+- **Quantized size ladder.** Rendered font size snaps to a discrete ladder rather than caching
+  a unique atlas entry for every fractional zoom; the per-quad scale absorbs the sub-step
+  difference. Because zoom is clamped to a fixed range (see *Infinite canvas and the camera*),
+  the ladder has a **finite, small** number of rungs — the atlas size is bounded outright, not
+  merely churn-limited.
+
+> **Gotcha — retina.** Rasterize glyphs at *physical* pixels (logical × DPI scale × zoom), or
+> text is blurry on 2× displays. Feed `glyphon` physical sizes.
+
+If continuous-zoom crispness ever proves insufficient (shimmer/blur during pinch-zoom), the
+label path can upgrade to **MSDF** text: each glyph is rasterized once into a signed-distance
+atlas and the fragment shader reconstructs sharp edges at any scale — constant memory, crisp at
+every zoom. The trade is losing `cosmic-text`'s shaping/fallback, acceptable for Latin
+identifier labels. With zoom clamped to a small fixed range, the bounded size ladder already
+keeps `glyphon` cheap, so MSDF is a low-priority optimization, not the default.
+
+## egui integration
+
+egui records **its own draw calls**, but in the **same frame, surface, and command encoder** as
+the canvas — one `queue.submit`, no second window and no render-to-texture. The frame is two
+sequential passes into the same surface view:
+
+```text
+encoder = device.create_command_encoder()
+  pass 1 — canvas:  clear → instanced node quads + port markers + wires + glyph text
+  pass 2 — egui:    load (no clear) → chrome panels + opt-in per-node widgets, blended on top
+queue.submit([encoder.finish()])
+```
+
+The canvas keeps its own pass and pipelines (and any MSAA/depth it wants); egui composites after
+it. egui's paint-callback model (canvas drawn *inside* egui's pass) is deliberately **not** used
+— our renderer wants full control of its own pass.
+
+The key property for R5: **egui's cost scales with what egui draws**, which is chrome (constant,
+a few primitives) plus per-node widgets that exist only for nodes that are both opted-in to
+custom UI *and* zoomed-in enough to be readable (bounded by LOD, typically a handful). The
+thousands of generic nodes are 100% canvas-instanced and emit **zero egui draw calls**, so egui
+can never be the high-cardinality bottleneck.
+
+> **Gotcha — per-node widgets live in world space.** egui works in screen points, but a
+> per-node widget must pan/zoom with its node. Each frame the host projects the node's world
+> rect → screen rect via the camera and places that node's egui area there, clipped. Cheap,
+> because it is only the few readable nodes and egui is immediate-mode (positions are recomputed
+> each frame).
+>
+> **Gotcha — egui does not scale a `Ui` smoothly by an arbitrary zoom factor.** v1 rule:
+> per-node widgets appear only within a near-readable zoom band and render at screen scale (they
+> do not shrink/grow continuously with zoom). Smooth-scaling widgets, if ever wanted, use the
+> texture-bake path below.
+
+## Optional: caching egui regions to textures
+
+Not built in v1, but the architecture above keeps it available as a performance escape hatch,
+so egui can never silently dominate a frame.
+
+egui can render to an offscreen texture instead of the surface. A static region (chrome panel, a
+non-animated per-node widget) can be rendered **once** to a texture and then composited as a
+plain quad on idle frames — skipping egui's tessellation and draws while the canvas keeps
+animating (live scopes, dragging, pan) at full rate.
+
+- egui already supplies most of this at the window level via reactive repaint
+  (`has_requested_repaint` / `repaint_after` covers hover, focus, caret blink, animations); the
+  texture cache is the finer-grained version for "canvas animates, chrome is static."
+- **The crux is dirty detection.** Invalidate the cache on: egui's repaint request; a
+  pointer/key event in the region; external state the panel reflects (a param moved by
+  automation, new tap data, `07-signal-observation.md`); resize / DPI / theme change. A cheap,
+  robust "go live" trigger is a coarse rect hit-test — pointer inside the region → render live
+  this frame. Stale UI is the only failure mode, and it comes solely from missing an
+  invalidation trigger.
+- **Bonus.** Baking a widget to a texture is also the clean way to make per-node widgets scale
+  smoothly with zoom — the canvas draws the baked texture as a scaled quad at any zoom.
+  Animated content (scopes, meters) is dirty every frame, so it just renders live; caching only
+  applies to static widgets.
+
+## Open questions
+
+- **Spatial index** for culling thousands of node rects (grid vs. loose quadtree) — choose when
+  the node counts that stress a linear scan are measured.
+- **Trackpad gestures** on macOS (pinch-zoom, momentum pan) vs. scroll/modifier conventions.
+- **Zoom limits** — the concrete `[min, max]` zoom values (and whether they adapt to patch
+  extent, e.g. a "zoom to fit" that respects the clamp).
+- **MSDF cutover** — whether to ship `glyphon` only, or build the MSDF path at all. Bounded
+  zoom weakens the case for it; leaning `glyphon`-only.

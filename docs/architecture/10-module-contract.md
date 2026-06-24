@@ -105,6 +105,18 @@ This single rule covers every variable-shape module — there is no separate mec
 - **Prefer modulatable `Sample` inputs over params.** If a value could plausibly be
   modulated, make it a `Sample` input with a default — e.g. filter slope is a `Sample`
   input, not a choice. This pushes params toward only structural and resource settings.
+  It also keeps the node's editor UI trivial: a module that exposes its inputs as ports is
+  fully presented by the generic descriptor-driven node (`13-ui-module-api.md`).
+
+## Module packaging: core and external crates
+
+A module type registers statically at build time, but need not live in `synth-core`. A module
+may ship in an **external crate** that is added to a build and self-registers into the
+`module::Registry` — the Caddy model: external repos selected at build time, compiled in, no
+FFI and no runtime loading. The behavior half (this contract) carries **no UI dependency**; a
+module crate may *optionally* provide its own editor UI behind a Cargo `ui` feature that only
+`synth-ui` enables, so headless builds never compile any rendering code
+(`13-ui-module-api.md`).
 
 ## Lifecycle & real-time safety
 

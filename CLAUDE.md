@@ -49,8 +49,10 @@ All design lives in `docs/architecture/` (Markdown with inline Mermaid; GitHub r
 - `07-signal-observation.md` — UI signal taps (debug), not graph modules
 - `08-execution-and-events.md` — one clock (output-driven tick), async input draining
 - `09-polyphony.md` — implicit per-voice replication (topological)
-- `10-module-contract.md` — module behavior/state split, ports vs params, dynamic ports, lifecycle
+- `10-module-contract.md` — module behavior/state split, ports vs params, dynamic ports, lifecycle, external module crates
 - `11-pipeline-model.md` — patch data model, prefabs, YAML serialization
+- `12-ui-rendering.md` — UI rendering stack (wgpu + custom instanced canvas + egui), infinite canvas, culling/LOD, text, egui integration
+- `13-ui-module-api.md` — module presentation: generic descriptor-driven node, opt-in egui custom UI, external-crate packaging + headless safety
 
 ## Engineering requirements
 

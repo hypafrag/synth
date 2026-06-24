@@ -44,7 +44,9 @@ flowchart TB
   state + a stateless `process` fn (`10-module-contract.md`); a registry maps type-id → that,
   **at build time only**. Modules are **registered statically and compiled into the binary**,
   so adding or removing one is a source change and a rebuild (in-process, no FFI boundary).
-  Built-ins: generators, filters, audio I/O, MIDI/HID, mixer.
+  Modules may live in `synth-core` or in **external crates** selected at build time that
+  self-register into the registry (`10-module-contract.md`). Core built-ins: generators,
+  filters, audio I/O, MIDI/HID, mixer.
 - **Engine** — compiles the patch into the single-buffer **processing plan**
   (`06-processing-plan.md`) and walks it each tick: dependency order, feedback unit-delay,
   per-voice slots (`09-polyphony.md`), draining timestamped input events
