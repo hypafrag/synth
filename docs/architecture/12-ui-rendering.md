@@ -157,6 +157,28 @@ already carries (see *The generic node*), so highlighting costs nothing extra. A
 the unit that on-demand operations act on — subgraph autolayout (`14-ui-autolayout.md`) and
 copy/paste, where the selection serializes to a valid patch document (`11-pipeline-model.md`).
 
+## Canvas interaction: hover
+
+The cursor highlights whatever it is over and the status bar describes it. Hit-testing prefers the
+most specific target: a **port** first (input or output), then a **wire**, then the **node** body.
+Ports and node headers hit-test against their world-rects; a wire hit-tests against a band around
+its drawn segment that is **3 mm wide on screen, constant at any zoom** (the world-space tolerance
+is the fixed screen width divided by the zoom), so hovering a thin wire never requires a
+pixel-perfect aim.
+
+> **Gotcha — half-pixel raster alignment.** The GPU rasterizes geometry by sampling at pixel
+> **centers**, so a thin feature (most visibly a 1 px wire line) lands about half a pixel down-right
+> of its mathematical position — enough that a wire would hover-activate slightly off where it's
+> drawn. The fix lives on the **input side**: `screen_to_world` subtracts half a physical pixel from
+> the incoming screen point before converting it, so hit-testing lands where geometry is actually
+> drawn. The **renderer is left as a pure projection** (no shader fudge), which is the safer place to
+> keep this — only the cursor→world mapping is nudged.
+
+The
+highlight is rendered cheaply in the canvas pass — the hovered port draws enlarged, the hovered wire
+in a brighter color, the hovered node's header tinted — and the status bar shows the item's details
+(`node id (type)`, `input/output node.port (kind)`, or `wire from → to (kind)`).
+
 ## Text rendering
 
 Glyphs are **not** rasterized by hand. The baseline is **`glyphon`** (`cosmic-text` shaping +
@@ -192,7 +214,7 @@ sequential passes into the same surface view:
 
 ```text
 encoder = device.create_command_encoder()
-  pass 1 — canvas:  clear → instanced node quads + port markers + wires + glyph text
+  pass 1 — canvas:  clear → scissor to the central rect → instanced node quads + port markers + wires + glyph text
   pass 2 — egui:    load (no clear) → chrome panels + opt-in per-node widgets, blended on top
 queue.submit([encoder.finish()])
 ```
@@ -200,6 +222,47 @@ queue.submit([encoder.finish()])
 The canvas keeps its own pass and pipelines (and any MSAA/depth it wants); egui composites after
 it. egui's paint-callback model (canvas drawn *inside* egui's pass) is deliberately **not** used
 — our renderer wants full control of its own pass.
+
+## Chrome layout and docking
+
+The chrome is a **menu bar**, a **toolbar**, a **status bar**, and **dockable panels** tiled around a
+fixed central canvas with `egui_tiles`. The bars are fixed edge panels (top, top, bottom). State
+that used to live in the window title (audio state, hovered item) is shown in the status bar (see
+*Canvas interaction: hover*).
+
+The **canvas is a tab-less, non-draggable central tile.** Panels and the canvas live in one
+`egui_tiles` tree (a single tree is what makes native drag-to-dock work — dragging a panel shows
+drop zones on the canvas's edges and re-docks it there). The canvas avoids being "a dockable window"
+through three properties of `egui_tiles` rather than by leaving the tree:
+
+- It is a plain child of a linear split, **not** inside a `Tabs` container, so it has **no tab bar**
+  (tab bars exist only for tabbed tiles).
+- Its pane renders nothing and returns `UiResponse::None`, so it is **never draggable** by its body;
+  `egui_tiles` also forbids dragging the root.
+- A per-frame guard restores the default layout if a panel is ever dropped dead-center onto the
+  canvas (which would otherwise tab-stack it and give it a tab bar).
+
+`egui_tiles` is chosen over `egui_dock` precisely for this: `egui_dock` gives every leaf a draggable
+tab bar that accepts drops, with no way to exempt one — so a fixed canvas would have to sit outside
+the dock, which breaks native cross-side drag-docking. `egui_tiles` is pure tiling (no floating
+windows), so panels always stay docked. Dockable panels — the first is the **modules palette** —
+live in draggable tab tiles; drag one to the canvas's left/right/bottom edge to dock it there. The
+canvas resizes to whatever space the panels leave.
+
+Because the canvas is not the whole window, two things are rect-relative:
+
+- **Scissor (pass 1).** The canvas pass is clipped to the central rect (physical px), so node
+  geometry never bleeds under a docked panel. An empty rect skips the canvas geometry entirely.
+- **Camera.** Screen↔world mapping is relative to the central rect, not the window: the camera's
+  `pan` world point sits at the rect's center, and the camera uniform carries the rect's origin and
+  size so the vertex shader places world geometry inside it (then normalizes to NDC over the full
+  surface). Pointer interaction is read from an egui `Response` over the canvas tile (so it respects
+  which surface the pointer is over), and the world position uses the same rect.
+
+**Adding modules — drag from the palette.** Each palette row is an egui drag source carrying its
+module type id. On the frame the pointer is released over the central rect, the host maps the drop
+point through the camera to a world position and adds a node there (`11-pipeline-model.md`); a drop
+over a panel is discarded. Adding a module of a new type rebuilds the bounded module-icon atlas.
 
 The key property for R5: **egui's cost scales with what egui draws**, which is chrome (constant,
 a few primitives) plus per-node widgets that exist only for nodes that are both opted-in to
