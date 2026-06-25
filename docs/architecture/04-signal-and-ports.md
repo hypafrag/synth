@@ -49,12 +49,22 @@ one channel type, so there is no per-port kind.
 A module declares its ports as part of its type metadata so the UI and the registry can introspect a
 module without instantiating it.
 
+Most modules have a **fixed** set of named input ports. A few are **variadic**: they expose one
+input port that may be wired any number of times (`mix`, `mul`). A variadic port is referenced in
+the patch exactly like a fixed one — by name — but the same name may appear on many wires, and each
+wire materializes one input into the module. The module sums/multiplies/etc. over however many it
+receives; its logic must be **order-independent** (see `10-module-contract.md`).
+
 ## Connection rules
 
-1. **One wire per input port.** An input port accepts at most one incoming wire.
+1. **One wire per input port.** An input port accepts at most one incoming wire — *except* a
+   **variadic port**, which accepts many wires referencing the same port name (see
+   `10-module-contract.md`). Variadic ports are the only fan-in inlet, so summing/combining is
+   always an explicit module, never a hidden behavior of an ordinary port.
 2. **Fan-out is free.** An output port may feed many input ports.
-3. **Fan-in is explicit.** To combine multiple sources, route them through a `Mixer` (sum). This
-   keeps semantics unambiguous — there is no hidden summing.
+3. **Fan-in is explicit.** To combine multiple sources, route them into the variadic input of a
+   `mix` (sum) or `mul` (product) module. This keeps semantics unambiguous — there is no hidden
+   summing on a fixed port.
 4. **No self-trivial wires.** An output and input on the *same* node are not connected directly.
 5. **Cycles are allowed.** The Engine inserts a unit delay on a feedback wire so a cyclic graph is
    still computable (a one-block unit delay; see `05-processing-model.md`).

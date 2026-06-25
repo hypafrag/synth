@@ -21,7 +21,10 @@ module model** (`module.rs`: `ModuleType` { assoc POD `State`, `describe`, `init
 plan compiler with two-traversal voice isolation, `SlotManager`, active-slot sum, free-on-
 `Tail::Done`); **polyphony** via voice sources (`PolyphonicModule`/`SourceType`/`SourceCtx`,
 no stealing, fixed `max_voices`=16); modules `const_generator`, `sine_generator`, `range`,
-`mul`, `adsr_envelope`, `audio_output` (sink, summed by engine, not a record); `midi_keyboard`
+`mul`, `mix`, `adsr_envelope`, `audio_output` (sink, summed by engine, not a record);
+**variadic inputs** (`ModuleDesc.inputs` is `Inputs::Fixed | Variadic`; a variadic port — `mul`,
+`mix` — is wired by name any number of times, each wire materializes one input in `resolve()`,
+order-independent by contract, count read via `ModuleCtx::num_inputs()`); `midi_keyboard`
 source (`midir`+`rtrb`, block-granular events); cpal real-time output; offline WAV render; CLI
 `run`/`render`/`graph`. The old `Box<dyn Module>` engine + registry + `modules/` are **deleted**
 (`processing.rs` now holds only `Tail`).

@@ -25,6 +25,12 @@ pub struct PortDesc {
     pub default: f32,            // inputs: value read when unconnected
 }
 
+// A module's inputs are either an exact named list, or a single port that repeats.
+pub enum Inputs {
+    Fixed(Vec<PortDesc>),       // matched by name, one wire each
+    Variadic(PortDesc),         // one named port; each wire to that name materializes one input
+}
+
 pub enum ParamKind {
     Choice(&'static [&'static str]),
     Int { min: i64, max: i64 },
@@ -42,7 +48,7 @@ pub struct ParamDesc {
 pub struct ModuleDesc {
     pub type_id: &'static str,   // stable id for serialization, e.g. "sine_generator"
     pub name:    &'static str,   // display name
-    pub inputs:  Vec<PortDesc>,
+    pub inputs:  Inputs,         // fixed named list, or one repeating (variadic) port
     pub outputs: Vec<PortDesc>,
     pub params:  Vec<ParamDesc>,
 }
@@ -83,8 +89,37 @@ Three distinct things, often confused:
   module *is* or how it is *shaped*.
 
 Anything continuous you might modulate is a `Sample` input (with a default), **not** a param.
-Params cover discrete/structural/resource choices: e.g. Mixer input count, AudioOutput
-channel count, a device or file selection, a MIDI control map.
+Params cover discrete/structural/resource choices: e.g. AudioOutput channel count, a device or
+file selection, a MIDI control map.
+
+### Variadic inputs
+
+A combining module (`mix` = sum, `mul` = product) does not fix its input count. It declares a
+single **variadic** input port (`Inputs::Variadic`); the patch wires that one port name as many
+times as needed, and **each wire materializes one input**. The count is a property of the wiring,
+not of a param — there is nothing to configure and nothing to keep in sync.
+
+- **One input per wire.** *N* wires compile to exactly *N* inputs — connected inputs are never
+  padded with extra slots (a stray `0` would zero a product). The UI shows one extra empty inlet
+  to drag the next wire into, but that spare is a UI affordance only — it reaches the engine the
+  moment, and only if, it is wired.
+- **Unwired = silence, never a fabricated default.** A variadic port with *no* wires is treated
+  exactly like any other unconnected input: the engine gives it **one zero input** (the shared
+  zero buffer, `process` sees `num_inputs() == 1`). A combining module with nothing wired thus
+  falls to silence through its own arithmetic — `mix` sums `0`, `mul` multiplies by `0` — with no
+  module-specific default branch, exactly as a `sine` whose `amplitude` is unwired reads `0` and
+  stays silent. The engine never invents an output value; the only baseline is zero-level silence,
+  and meaningful signal comes only from explicit wiring. (A module **must not** special-case
+  "no inputs" to fabricate an algebraic identity or any other value — that is precisely the silent
+  default this rule forbids.)
+- **Order-independent by contract.** Because the wires carry no ordering, a variadic module's
+  `process` **must** be commutative and associative over its inputs (sum, product, max, …). The
+  engine and UI are free to materialize, compact, and reorder inputs; a module that depended on
+  order would be ill-defined. This is the design restriction that makes variadic ports safe — the
+  type system cannot enforce it, so it is the author's responsibility, stated here.
+- **No sparsity.** Disconnecting any wire (not just the last) compacts the remaining inputs; a
+  variadic port never has gaps. `process` simply iterates `0..ctx.num_inputs()` — the actual,
+  materialized count — and never reasons about port positions.
 
 ### Ports are a function of params
 
@@ -92,8 +127,9 @@ channel count, a device or file selection, a MIDI control map.
 ports = describe(params)
 ```
 
-This single rule covers every variable-shape module — there is no separate mechanism for
-"dynamic ports." Params come in two flavors:
+This rule covers param-driven shape: a node's *fixed* ports follow from its params. (The one
+shape that is **not** param-driven is the variadic input above — its count follows the wires, not
+a param.) Params come in two flavors:
 
 - **Value param** — applied to each voice's state via `set_param` (off the audio thread or at
   a tick boundary); no topology change.
@@ -195,8 +231,10 @@ performance needs a source that reads events from a file/clip rather than the li
 
 Modules never mutate their own ports or params. A variable-shape module declares ports from
 its structural params via `describe`, and a structural change is an **edit to the model**
-that the host applies. Examples: Mixer input count, AudioOutput channels, and a MIDI
-keyboard's learned control map.
+that the host applies. Examples: AudioOutput channels and a MIDI keyboard's learned control map.
+(Variadic inputs are *not* this mechanism — their count is driven by the wires, not a structural
+param, so no `describe` re-run or splice is involved; wiring or unwiring a variadic input is an
+ordinary edge edit.)
 
 ### Example: MIDI-learn
 
