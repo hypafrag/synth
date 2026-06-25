@@ -28,8 +28,8 @@ source (`midir`+`rtrb`, block-granular events); cpal real-time output; offline W
 
 Not built yet: voice-slot **growth** off-RT when `max_voices` is exceeded (currently extra notes
 are dropped); **sample-accurate** MIDI event placement (events apply at block start);
-`set_param` / live value-param updates; per-port `default` for unconnected Sample inputs (they
-read a shared zero buffer); compile-gated profiling timers; typed `Event` ports; multiple voice
+`set_param` / live value-param updates; per-port `default` for unconnected inputs (they
+read a shared zero buffer); compile-gated profiling timers; multiple voice
 sources / nested voices per patch; prefab flattening; most modules; HID; networking; UI.
 
 When writing or changing code and you find the documentation **conflicts with the existing
@@ -43,7 +43,7 @@ All design lives in `docs/architecture/` (Markdown with inline Mermaid; GitHub r
 - `01-system-overview.md` — building blocks composed across networked hosts + devices
 - `02-repo-structure.md` — multi-repo layout, submodules, crate wiring, onboarding
 - `03-library-components.md` — internal components of synth-core
-- `04-signal-and-ports.md` — signal kinds, ports, connection rules
+- `04-signal-and-ports.md` — the unified channel type, ports, connection rules
 - `05-processing-model.md` — block-based processing; the process contract
 - `06-processing-plan.md` — single-buffer runtime layout (states + buffers + schedule)
 - `07-signal-observation.md` — UI signal taps (debug), not graph modules

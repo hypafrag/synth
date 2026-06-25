@@ -47,19 +47,19 @@ Input devices do **not** drive the graph — they cannot push through it on thei
 timeline. Instead:
 
 1. The device's OS thread delivers messages asynchronously. The input module (e.g.
-   `MidiInput`) pushes each one into a **lock-free, timestamped queue** (the same
+   `MidiKeyboard`) pushes each one into a **lock-free, timestamped queue** (the same
    real-time-safe handoff used by observation taps, see `07-signal-observation.md`).
-2. During each tick, when the schedule reaches the input module, it **drains the events
-   whose timestamps fall within this block** and presents them as its `Event` output, each
-   tagged with a **sample offset** inside the block.
-3. Consumers act on each event at its offset.
+2. During each tick, when the schedule reaches the input module, it **drains the messages whose
+   timestamps fall within this block** and converts them into its **sample-stream outputs** (e.g.
+   note-on drives `pitch` and raises `gate`), writing each transition at the sample offset inside
+   the block where it occurred. There are no event ports — discrete input becomes the one unified
+   channel type at the source (`04-signal-and-ports.md`).
+3. Downstream modules read those sample streams as usual.
 
-So input is *captured continuously* but *consumed at tick boundaries*. A note arriving
-mid-block takes effect partway through the block — sample-accurate, not snapped to the block
-edge. The only cost is up to one block of input latency (≈1–3 ms at 64–128 frames).
-
-The in-memory representation of `Event` ports is still to be defined (see
-`05-processing-model.md`); the driver model and per-block draining above hold regardless.
+So input is *captured continuously* but *consumed at tick boundaries*. A note arriving mid-block
+takes effect partway through the block — sample-accurate, not snapped to the block edge — when the
+source writes the transition at its true offset. The only cost is up to one block of input latency
+(≈1–3 ms at 64–128 frames).
 
 ## Producing one buffer
 
@@ -101,7 +101,7 @@ output (`06-processing-plan.md`, `09-polyphony.md`).
 ```mermaid
 sequenceDiagram
     participant Midi as MIDI thread
-    participant Q as Event queue (lock-free)
+    participant Q as Input queue (lock-free)
     participant Drv as Audio driver
     participant Eng as Engine (plan walk)
     participant Kbd as MidiKeyboard

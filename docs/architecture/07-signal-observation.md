@@ -38,8 +38,8 @@ The Engine exposes a tap on any output port with these properties:
    allocates, or locks for a tap. A slow UI reader drops/overwrites old samples rather than
    stalling audio. (Exact buffer shape ties into the processing model; see
    `05-processing-model.md`.)
-5. **Kind-aware views.** The UI picks a visualization from the port's `SignalKind`:
-   `Sample` → scope / meter / spectrum, `Event` → event log.
+5. **Sample-stream views.** Every port carries the one unified channel type (a float-sample
+   stream; `04-signal-and-ports.md`), so the UI offers scope / meter / spectrum visualizations.
 
 ### Conceptual shape (illustrative, not final)
 

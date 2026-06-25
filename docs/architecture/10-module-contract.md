@@ -18,13 +18,11 @@ A module is split into **behavior** (stateless, shared) and **state** (per voice
   per-node object.
 
 ```rust
-pub enum SignalKind { Sample, Event }
 pub enum Tail { Active, Done }   // still producing output that keeps a voice alive?
 
 pub struct PortDesc {
     pub name: &'static str,
-    pub kind: SignalKind,
-    pub default: f32,            // Sample inputs: value read when unconnected
+    pub default: f32,            // inputs: value read when unconnected
 }
 
 pub enum ParamKind {
@@ -75,9 +73,9 @@ to move.
 
 Three distinct things, often confused:
 
-- **Ports** are typed `Sample`/`Event`, mono; a wire is legal only between matching kinds
-  (`04-signal-and-ports.md`). Each input port takes one wire.
-- **Unconnected `Sample` inputs** read an author-defined fallback (the `default` in
+- **Ports** are mono and all carry the one unified channel type, so any output may wire to any
+  input (`04-signal-and-ports.md`). Each input port takes one wire.
+- **Unconnected inputs** read an author-defined fallback (the `default` in
   `PortDesc`). The patch stores no per-input values; to feed a constant, wire a
   `ConstGenerator` (its `value` param holds the number). A wire always overrides the fallback.
 - **Params** are a module's **non-signal configuration**: settings chosen in the UI and saved

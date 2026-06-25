@@ -36,10 +36,10 @@ flowchart TB
 
 ## Component responsibilities
 
-- **Pipeline Model** — pure, serializable data: nodes (module instances + params), typed
-  ports, wires. "The patch."
-- **Signal & Ports** — `SignalKind` (`Sample | Event`), port descriptors, buffers. Wire
-  legality = matching kinds. See `04-signal-and-ports.md`.
+- **Pipeline Model** — pure, serializable data: nodes (module instances + params), ports,
+  wires. "The patch."
+- **Signal & Ports** — one unified channel type (a float-sample stream), port descriptors,
+  buffers. Any output may wire to any input. See `04-signal-and-ports.md`.
 - **Module System + Registry** — a module is a descriptor (ports + params) + a POD per-voice
   state + a stateless `process` fn (`10-module-contract.md`); a registry maps type-id → that,
   **at build time only**. Modules are **registered statically and compiled into the binary**,

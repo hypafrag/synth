@@ -126,8 +126,8 @@ typed input/output port markers, derived entirely from the module's `ModuleDesc`
 
 - One instanced draw for all node bodies (rounded-rect quads): per-instance position, size,
   color, selection state.
-- One instanced draw for all port markers: per-instance position and a color keyed by
-  `SignalKind` (`04-signal-and-ports.md`).
+- One instanced draw for all port markers: per-instance position (all ports share the one
+  channel type, so one color; `04-signal-and-ports.md`).
 - One instanced draw for all glyphs (see *Text rendering*).
 
 So thousands of generic nodes collapse to a few draw calls, and adding/moving a node updates a
@@ -137,8 +137,8 @@ slice of an instance buffer — no re-tessellation, satisfying R3.
 
 Wires are quadratic/cubic Bézier curves between an output and an input port. They render as
 GPU-generated triangle strips (or instanced segments) with anti-aliasing in the fragment
-shader, colored by `SignalKind`. Like nodes they are camera-relative and culled by bounding
-box, and they drop to straight or simplified segments under zoom-out LOD.
+shader, in a single wire color (one channel type). Like nodes they are camera-relative and culled
+by bounding box, and they drop to straight or simplified segments under zoom-out LOD.
 
 ## Canvas interaction: selection
 

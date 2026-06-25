@@ -168,7 +168,8 @@ carry its own `layout` for editing its internals (omitted above).
 A patch is valid when, after resolving `describe(params)` for every node:
 
 - every wire's endpoints reference existing nodes and existing ports,
-- the two ends of each wire have the **same `SignalKind`**,
+- a wire connects an output to an input on two different nodes (all ports share the one channel
+  type, so there is no kind to match; `04-signal-and-ports.md`),
 - no input port has more than one incoming wire,
 - each node's `type` resolves to a built-in or a defined prefab, and every prefab's `exposed`
   references resolve to existing internal node ports,

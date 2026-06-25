@@ -20,8 +20,8 @@ pub struct ProcessCtx<'a> {
 fn process(state: &mut State, ctx: &mut ProcessCtx) -> Tail;
 ```
 
-- A `Sample` buffer holds `ctx.frames` values. (Event ports will extend `ProcessCtx`; not
-  built yet.)
+- Each port buffer holds `ctx.frames` float values (the one unified channel type;
+  `04-signal-and-ports.md`).
 - `sample_rate` and `time` come from the engine each tick — a module does not store them.
 - **State lives outside the module**, in the processing-plan buffer (`06-processing-plan.md`):
   a POD struct, initialized when a voice spawns (off the audio thread). There is no per-node
@@ -45,4 +45,3 @@ fn process(state: &mut State, ctx: &mut ProcessCtx) -> Tail;
 ## Open within this model
 
 - Block-size policy: device-driven (cpal's buffer) vs a fixed internal size.
-- Event-port representation in `ProcessCtx` (a timestamped slice per block).
