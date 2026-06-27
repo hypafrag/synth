@@ -126,6 +126,7 @@ voice and never knows it is replicated. Signals remain mono (`04-signal-and-port
 "polyphonic signal" is simply the engine running mono signals once per voice, not a new signal
 kind or a channel count.
 
-At runtime a voice is a **slot** in the processing plan (`06-processing-plan.md`): spawning
-clears the slot's skip field and initializes its state, freeing sets the skip field, and the
-engine sums the active slots at the output.
+At runtime the plan replicates a voice's records once per voice, grouped by module
+(`06-processing-plan.md`): spawning clears that voice's skip field in each module block and
+initializes its state, freeing sets those skip fields, and the engine sums the active voices at
+the output.

@@ -23,7 +23,7 @@ flowchart LR
 | Repo | Remote | Contents |
 |------|--------|----------|
 | synth (dev) | `git@github.com:hypafrag/synth.git` | docs + Cargo workspace; submodules below |
-| synth-core | `git@github.com:hypafrag/synth-core.git` | core library; no internal dependencies |
+| synth-core | `git@github.com:hypafrag/synth-core.git` | core library; bundles a build-time proc-macro sub-crate `synth-macros` (path dep), no other internal deps |
 | synth-cli | `git@github.com:hypafrag/synth-cli.git` | CLI front-end; depends on synth-core |
 | synth-ui | `git@github.com:hypafrag/synth-ui.git` | visual authoring tool; depends on synth-core |
 
@@ -33,10 +33,11 @@ All four repos are on branch `master`.
 
 ```
 synth/                       dev repo
-  Cargo.toml                 workspace: the 3 submodules as members; patches synth-core to a local path
+  Cargo.toml                 workspace members: the 3 submodules + synth-core/synth-macros; patches synth-core to a local path
   Cargo.lock                 committed — locks the dev environment for reproducible builds
   docs/architecture/         these design docs
   synth-core/   (submodule)
+    synth-macros/            proc-macro sub-crate (#[derive(SynthModuleParams)]); path dep of synth-core
   synth-cli/    (submodule)
   synth-ui/     (submodule)
 ```
@@ -56,11 +57,14 @@ with the local submodule via `[patch]`:
 
 ```toml
 [workspace]
-members = ["synth-core", "synth-cli", "synth-ui"]
+members = ["synth-core", "synth-core/synth-macros", "synth-cli", "synth-ui"]
 
 [patch."ssh://git@github.com/hypafrag/synth-core.git"]
 synth-core = { path = "synth-core" }
 ```
+
+`synth-macros` lives **inside** the `synth-core` repo (a path dependency), so a standalone clone of
+`synth-core` builds it with no extra setup; the dev workspace just lists it as a member too.
 
 So building anywhere inside the dev repo uses the local `synth-core` sources — edit any
 crate and rebuild, with no commit or push. A standalone clone of a component repo has no

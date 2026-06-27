@@ -7,7 +7,7 @@
 # submodules builds everything against local sources — edit any crate, rebuild, no push.
 [workspace]
 resolver = "2"
-members = ["synth-core", "synth-cli", "synth-ui"]
+members = ["synth-core", "synth-core/synth-macros", "synth-cli", "synth-ui"]
 
 # Key string must match the git URL used by synth-cli / synth-ui exactly.
 [patch."ssh://git@github.com/hypafrag/synth-core.git"]

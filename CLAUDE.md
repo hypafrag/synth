@@ -14,10 +14,20 @@
 Documentation still runs **ahead of implementation** — treat the docs as the target design.
 Built so far: patch YAML model + parsing (incl. `dB` levels); the **single-buffer processing
 plan** (`plan.rs`: flat `Plan` + voiced `VoicedPlan`, contiguous byte buffer, `u32` offsets,
-function-table dispatch, skip/terminator walk, SIMD-aligned buffers); the **behavior/state
-module model** (`module.rs`: `ModuleType` { assoc POD `State`, `describe`, `init_state`,
-`process(&mut State, &ModuleCtx)` } erased into a `ProcessFn` + init via `ModuleEntry`; new
-`module::Registry`); the **plan-based engine** (`plan_engine.rs`: mono + poly backends, patch→
+function-table dispatch, skip/terminator walk, SIMD-aligned buffers; voiced records are **grouped
+by module** — all of a module's voices laid contiguously, `lfo_v0…lfo_vN  tone_v0…tone_vN`, so
+disabling a voice writes one skip per module; a per-module read-only **params block** lives in a
+params section, separate from per-voice `State`, reached via a per-record `params_off`); the
+**behavior/state module model** (`module.rs`: `ModuleType` { assoc POD `State`, assoc POD
+`Params` (config, `()` if none), `describe`, `init_state`, `init_params`,
+`process(&mut State, &Params, &ModuleCtx)` } erased into a `ProcessFn` + init via `ModuleEntry`;
+a module's param descriptor **and** its YAML-dict→struct conversion are **synthesized** by
+`#[derive(SynthModuleParams)]` (proc-macro in `synth-core/synth-macros`, the workspace's first
+proc-macro crate; `synth-core` adds `extern crate self as synth_core;` so the derive's
+`::synth_core::…` paths resolve when used in-crate; generic `FromParamValue` per field type; the
+struct's `#[param(label/default/min/max)]` field attrs are the single source of truth, so a
+default has one home — no hand-written `init_params`/`ParamDesc` in module code; `type Params =
+()` has a blanket impl); new `module::Registry`); the **plan-based engine** (`plan_engine.rs`: mono + poly backends, patch→
 plan compiler with two-traversal voice isolation, `SlotManager`, active-slot sum, free-on-
 `Tail::Done`); **polyphony** via voice sources (`PolyphonicModule`/`SourceType`/`SourceCtx`,
 no stealing, fixed `max_voices`=16); modules `const_generator`, `sine_generator`, `range`,
@@ -31,9 +41,15 @@ source (`midir`+`rtrb`, block-granular events); cpal real-time output; offline W
 
 Not built yet: voice-slot **growth** off-RT when `max_voices` is exceeded (currently extra notes
 are dropped); **sample-accurate** MIDI event placement (events apply at block start);
-`set_param` / live value-param updates; per-port `default` for unconnected inputs (they
-read a shared zero buffer); compile-gated profiling timers; multiple voice
-sources / nested voices per patch; prefab flattening; most modules; HID; networking; UI.
+**live** value-param updates without a topology rebuild (the per-module **Params** block is built
+— `process` reads it, `init_params` seeds it from the patch — but editing a value still triggers
+a full `PlanEngine::build`; the agreed next step is a lock-free **whole-block publish** of a fresh
+`Params` from the UI thread, *not* a `set_param` method/per-field setter; see `docs/10`); **audio/MIDI device selection** (deferred —
+engine always opens the host **default** output device; the agreed param shape is a stored
+*index* + an engine `enumerate` API, open to plugin-defined enumerables, `docs/10`); per-port
+`default` for unconnected inputs (they read a shared zero buffer); compile-gated profiling timers;
+multiple voice sources / nested voices per patch; prefab flattening; most modules; HID;
+networking; UI.
 
 When writing or changing code and you find the documentation **conflicts with the existing
 implementation**, do not silently pick a side. Stop and discuss with me how to resolve it —

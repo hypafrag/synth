@@ -2979,6 +2979,16 @@ dependencies = [
  "rtrb",
  "serde",
  "serde_yaml_ng",
+ "synth-macros",
+]
+
+[[package]]
+name = "synth-macros"
+version = "0.1.0"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.117",
 ]
 
 [[package]]

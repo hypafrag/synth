@@ -26,8 +26,10 @@ From a module's `ModuleDesc` the UI renders a **generic node** with no module-sp
   from its `[u32; 32]` bitmap into a nearest-sampled atlas, so it stays crisp at any zoom,
 - input ports down one side, output ports down the other (all one channel type, so one port
   color; `04-signal-and-ports.md`),
-- inline editors for the module's `params`, derived from `ParamKind` (a choice dropdown, an int
-  field, a bool toggle, a resource picker).
+- inline editors for the module's `params`, derived from `ParamKind` (a number field for `Float`,
+  an int field, a bool toggle, a dropdown for `Choice`; device/file pickers planned). Each editor
+  is laid out on a per-node egui layer carrying the canvas world transform, so it scales and pans
+  with its node; edits write straight into the node's params.
 
 This is enough for **almost every module**. Per the ports-over-params guidance in
 `10-module-contract.md`, a module exposes anything modulatable as a wired `Sample` **input**,

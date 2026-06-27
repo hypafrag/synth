@@ -43,6 +43,7 @@ Fields in order (all multi-byte values native-endian; `STATE_ALIGN`/`BUF_ALIGN` 
 |-------|------|---------|
 | `skip` | `u32` | `0` = active (process, advance sequentially); `0xFFFF_FFFF` = **terminator** (end of plan); else = **byte offset of the next record to run** (this region is a disabled voice — jump over it) |
 | `fn_index` | `u32` | index into the engine's function table → this module's `process` fn |
+| `params_off` | `u32` | byte offset of this record's read-only **param block** in the params section (shared by a module's voices) |
 | `state_size` | `u32` | bytes of state |
 | `num_inputs` | `u32` | number of input source references |
 | `num_outputs` | `u32` | number of output buffers |
@@ -58,8 +59,16 @@ Alignment: `STATE_ALIGN` = 16 (covers any module state). Output buffers and the 
 use `BUF_ALIGN` = 64 — a cache line, which also satisfies SIMD up to AVX-512 and keeps adjacent
 modules' buffers off each other's cache lines (no false sharing). Each output buffer is thus
 64-byte-aligned and `block_size` `f32`s long, ready for aligned SIMD loads/stores. A record's
-full size is computable from its five header words + `block_size`, so the walker advances an
-active record without a stored "next" field.
+full size is computable from its header words + `block_size`, so the walker advances an active
+record without a stored "next" field.
+
+The module's read-only **params** (its configuration) are *not* inside the record — they live in
+a separate **params section** near the front of the buffer (alongside the zero buffer), one block
+per module, and the record reaches them through `params_off`. Keeping them out of the record is
+what lets all of a module's voices share a single block: each voice's record carries the same
+`params_off`, so there is one source of truth and no per-voice duplication. (Params can't be
+inlined between records anyway — the walker only steps over *records*, so buffer data may not sit
+in the record stream.)
 
 ## Walk (the audio callback)
 
@@ -72,7 +81,7 @@ loop {
     // active record: resolve regions (pointer arithmetic, no allocation) and dispatch
     rec = parse_header(offset)
     fn  = fn_table[rec.fn_index]
-    fn(base, ctx, rec.state, rec.inputs, rec.outputs)   // ctx carries sample_rate + time
+    fn(base, ctx, rec.state, rec.params, rec.inputs, rec.outputs)  // ctx carries sample_rate + time
     offset = align(rec.outputs_end, RECORD_ALIGN)  // advance sequentially
 }
 ```
@@ -84,56 +93,66 @@ records are in topological order.
 
 ## Voices in the buffer
 
-A voice = a contiguous run of records (its subgraph's modules). The buffer is laid out as:
+Polyphony replicates a voice's subgraph once per voice. The records are grouped **by module**:
+all the copies of one module sit together, then the next module's, in signal-flow order. For a
+voiced `lfo -> tone` chain with N voices the buffer is:
 
 ```
 [ Header ] [ zero buffer ]
 [ source-output region: max_voices × (source outputs) ]   ← written by the source, NOT walked
+[ params section: one read-only block per module ]        ← read via params_off, NOT walked
 [ shared/mono records ]                                    ← walk starts here
-[ voice slot 0 records ] [ voice slot 1 records ] … [ terminator ]
+[ lfo_v0 lfo_v1 … lfo_vN ] [ tone_v0 tone_v1 … tone_vN ] [ terminator ]
 ```
 
-The source's per-voice outputs (`pitch`/`gate`/`velocity` for each slot) live in a dedicated
+So a voice is **not** one contiguous block — voice K is the K-th record of every module
+(`lfo_vK`, then `tone_vK`). Grouping by module means the walk runs the same `process` for every
+voice back to back, which keeps that module's code and data hot and lets its voices be batched;
+it also leaves each module's outputs contiguous, so summing the active voices streams through.
+
+The source's per-voice outputs (`pitch`/`gate`/`velocity` for each voice) live in a dedicated
 region **outside the walk path** — the walker only ever steps over *records*, so buffer data may
-not sit between them. The walk runs the shared records, then flows straight into the contiguous
-voice slots (each slot is just its per-voice records). A per-voice record reads its own slot's
-source-output buffers by offset. The `audio_output` sink owns no records at all; the engine sums
-the active slots' outputs after the walk (see *Output to the audio queue*).
+not sit between them. The walk runs the shared records, then each module's voices in turn. A
+per-voice record reads buffers for **its own voice**: `tone_vK` reads `lfo_vK`'s output and voice
+K's source outputs, never another voice's. The `audio_output` sink owns no records at all; the
+engine sums the active voices' outputs after the walk (see *Output to the audio queue*).
 
-- **Disable a voice (note-off finished):** set the slot's first record's `skip` to the offset
-  *after* the slot — the walker jumps the whole slot in O(1). The records aren't relaid out;
-  the engine simply stops including the slot in the output sum.
-- **Spawn a voice (note-on):** take a free slot, clear its first `skip` to `0`, init its state
-  structs (memset/default). No relayout, no registry, no `Box`.
+- **Disable a voice (note-off finished):** in every module block, set that voice's record `skip`
+  to the next voice of the same module, so the walker jumps it. A voice spans one record per
+  module, so this is one small skip-write per module. The records aren't relaid out; the engine
+  simply stops summing the voice.
+- **Spawn a voice (note-on):** take a free voice index, clear its `skip` to `0` in every module
+  block, and init its state structs (memset/default). No relayout, no registry, no `Box`.
 - **Grow (active voices exceed the previous maximum):** allocate a larger buffer off the audio
-  thread with more slots, copy/rebuild, and swap it in atomically. The only relayout case.
+  thread with more voices per module, copy/rebuild, and swap it in atomically. The only relayout
+  case.
 
-There is no in-graph collapse: every per-voice slot produces its outputs, and the engine sums
-the **active** slots once, at the output (next section). Disabled slots are skipped, not summed.
+There is no in-graph collapse: every voice produces its outputs, and the engine sums the
+**active** voices once, at the output (next section). Disabled voices are skipped, not summed.
 
-A voice's region may itself contain a poly source, so a voice can include other voices — but
-that nesting is just slots within slots. The "voice hierarchy" is a **mental model**; there is
-no separate tree structure. It falls out of slot layout and the engine's active-slot set.
+A voice's subgraph may itself contain a poly source, so a voice can include nested voices — that
+nesting is a **mental model**; there is no separate tree structure. It falls out of the
+per-module grouping and the engine's active-voice set.
 
 ## Voice sources in the plan
 
 A voice source (a `PolyphonicModule` such as `MidiKeyboard`, `10-module-contract.md`) is a
 **shared record at the head of the plan** — it runs once and holds resources (its MIDI
-connection, a `VoiceAllocator`). Its outputs are **per-voice**: each voice slot begins with the
-source's outputs *for that voice* (`pitch`/`gate`/`velocity`), which the slot's per-voice
-records read. The source writes one set of outputs per active slot; slot *i* ↔ voice *i*.
+connection, a `VoiceAllocator`). Its outputs are **per-voice**: there is one set of source
+outputs (`pitch`/`gate`/`velocity`) per voice, which that voice's records read. The source
+writes one set of outputs per active voice; output set *i* ↔ voice *i*.
 
-- **note-on:** the source calls `allocate()` → a `VoiceId` bound to a free slot (the engine
-  clears the slot's `skip` and inits its state). The source writes that voice's outputs into the
-  slot's source-output region, with sample-accurate offsets from `ctx.time`.
-- **note-off:** the source writes `gate = 0` and calls `release()`; the engine frees the slot
-  when the slot's modules report `Tail::Done`.
-- **exhaustion:** `allocate()` returns `None`; the engine grows the plan with more slots off the
+- **note-on:** the source calls `allocate()` → a `VoiceId` bound to a free voice (the engine
+  clears that voice's `skip` in every module block and inits its state). The source writes the
+  voice's outputs into its source-output region, with sample-accurate offsets from `ctx.time`.
+- **note-off:** the source writes `gate = 0` and calls `release()`; the engine frees the voice
+  when all its records report `Tail::Done`.
+- **exhaustion:** `allocate()` returns `None`; the engine grows the plan with more voices off the
   audio thread (the *Grow* case above) and the source retries the pending note. No stealing —
   held notes are never cut.
 
-This is the mirror of the output stage: sources **emit** per-voice into the slots; the output
-**sums** per-voice out of them.
+This is the mirror of the output stage: sources **emit** per-voice into the buffer; the output
+**sums** per-voice out of it.
 
 ## Output to the audio queue
 
@@ -159,9 +178,9 @@ The buffer is self-describing for *walking*, but managing it needs side structur
   spawn voices.
 - **`block_size`**, and the per-tick `sample_rate` + `time` passed as `ctx`
   (`05-processing-model.md`, `08-execution-and-events.md`).
-- **Voice/slot table** — for each slot: its first-record offset, the skip-target to disable it,
-  the output-buffer offsets to zero on disable, and free/active state. Plus the current active
-  count and the max-ever count (drives the grow decision).
+- **Voice table** — for each module block: its voice-0 record offset and the per-voice stride
+  (so any voice's records can be located, disabled, or zeroed); plus per-voice free/active state,
+  the current active count, and the max-ever count (drives the grow decision).
 - **Node/voice → offset map** — so graph edits and voice toggles can find what to change.
 
 ## Rust representation notes
